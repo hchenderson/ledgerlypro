@@ -9,6 +9,7 @@ import {
 import { adminDb } from "@/lib/firebaseAdmin";
 import { transactionLedgerDate } from "@/lib/ledger-date";
 import { AuthenticationError, requireUid } from "@/lib/requireUid";
+import { logServerEvent, requestLogContext } from "@/lib/server-logger";
 import type { Transaction } from "@/types";
 
 const RequestSchema = z.object({
@@ -16,6 +17,7 @@ const RequestSchema = z.object({
 });
 
 export async function POST(request: Request) {
+  const context = requestLogContext(request, "financial-summaries.rebuild");
   try {
     const uid = await requireUid(request);
     if (!adminDb) throw new Error("Firestore Admin is not initialized.");
@@ -74,8 +76,15 @@ export async function POST(request: Request) {
       });
       await batch.commit();
     }
+    logServerEvent("info", "financial-summaries.rebuild.completed", {
+      ...context,
+      uid,
+      year: parsed.data.year,
+      updated: next.length,
+    });
     return NextResponse.json({ updated: next.length });
   } catch (error) {
+    logServerEvent("error", "financial-summaries.rebuild.failed", context, error);
     return NextResponse.json(
       { error: error instanceof AuthenticationError ? "Authentication required." : "Financial summaries could not be rebuilt." },
       { status: error instanceof AuthenticationError ? 401 : 500 },

@@ -1,7 +1,7 @@
 
 "use client";
 
-import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { auth } from '@/lib/firebase';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
@@ -88,6 +88,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [uiLayout, setUiLayoutState] = useState<LedgerlyLayout>(
     DEFAULT_LEDGERLY_LAYOUT,
   );
+  const uiLayoutRef = useRef<LedgerlyLayout>(DEFAULT_LEDGERLY_LAYOUT);
+  const uiLayoutSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
@@ -140,7 +142,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             ? settingsData.reportingTimeZone
             : DEFAULT_REPORTING_TIME_ZONE,
         );
-        setUiLayoutState(normalizeLedgerlyLayout(settingsData.uiLayout));
+        const normalizedLayout = normalizeLedgerlyLayout(settingsData.uiLayout);
+        uiLayoutRef.current = normalizedLayout;
+        setUiLayoutState(normalizedLayout);
 
       } else {
         // No user, reset to defaults
@@ -156,6 +160,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setForecastSettingsState({});
         setDashboardPreferencesState(DEFAULT_DASHBOARD_PREFERENCES);
         setReportingTimeZoneState(DEFAULT_REPORTING_TIME_ZONE);
+        uiLayoutRef.current = DEFAULT_LEDGERLY_LAYOUT;
         setUiLayoutState(DEFAULT_LEDGERLY_LAYOUT);
       }
       setLoading(false);
@@ -233,23 +238,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const setUiLayout = useCallback(async (layout: LedgerlyLayout) => {
     const normalizedLayout = normalizeLedgerlyLayout(layout);
-    const previousLayout = uiLayout;
+    const previousLayout = uiLayoutRef.current;
+    uiLayoutRef.current = normalizedLayout;
     setUiLayoutState(normalizedLayout);
-    try {
-      if (user) {
-        await setDoc(
-          doc(db, 'users', user.uid, 'settings', 'main'),
-          { uiLayout: normalizedLayout },
-          { merge: true },
-        );
-      }
-    } catch (error) {
-      setUiLayoutState((current) =>
-        current === normalizedLayout ? previousLayout : current,
+    const save = async () => {
+      if (!user) return;
+      await setDoc(
+        doc(db, 'users', user.uid, 'settings', 'main'),
+        { uiLayout: normalizedLayout },
+        { merge: true },
       );
+    };
+    const queuedSave = uiLayoutSaveQueueRef.current.then(save, save);
+    uiLayoutSaveQueueRef.current = queuedSave.catch(() => undefined);
+    try {
+      await queuedSave;
+    } catch (error) {
+      if (uiLayoutRef.current === normalizedLayout) {
+        uiLayoutRef.current = previousLayout;
+        setUiLayoutState(previousLayout);
+      }
       throw error;
     }
-  }, [uiLayout, user]);
+  }, [user]);
   
    const setForecastSettings = useCallback(async (settings: Partial<ForecastSettings>) => {
     if (user) {

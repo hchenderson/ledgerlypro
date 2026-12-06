@@ -5,7 +5,23 @@ import { moneyMinor } from '@/lib/money';
 export type TransactionImportSummary = {
   imported: number;
   duplicates: number;
+  summaryRebuildFailed?: boolean;
 };
+
+export class TransactionImportPersistenceError extends Error {
+  readonly imported: number;
+  readonly duplicates: number;
+
+  constructor(
+    message: string,
+    details: { imported: number; duplicates: number; cause?: unknown },
+  ) {
+    super(message, { cause: details.cause });
+    this.name = "TransactionImportPersistenceError";
+    this.imported = details.imported;
+    this.duplicates = details.duplicates;
+  }
+}
 
 export function transactionFingerprint(
   transaction: Pick<

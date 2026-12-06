@@ -12,13 +12,50 @@ import {
   type AppCheck,
 } from "firebase/app-check";
 
+type FirebaseWebConfig = {
+  apiKey: string;
+  authDomain: string;
+  projectId: string;
+  appId: string;
+  storageBucket?: string;
+  messagingSenderId?: string;
+};
+
+function appHostingWebConfig(): FirebaseWebConfig | null {
+  const raw = process.env.FIREBASE_WEBAPP_CONFIG;
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (
+      typeof parsed.apiKey === "string" &&
+      typeof parsed.authDomain === "string" &&
+      typeof parsed.projectId === "string" &&
+      typeof parsed.appId === "string"
+    ) {
+      return {
+        apiKey: parsed.apiKey,
+        authDomain: parsed.authDomain,
+        projectId: parsed.projectId,
+        appId: parsed.appId,
+        ...(typeof parsed.storageBucket === "string" ? { storageBucket: parsed.storageBucket } : {}),
+        ...(typeof parsed.messagingSenderId === "string" ? { messagingSenderId: parsed.messagingSenderId } : {}),
+      };
+    }
+  } catch {
+    console.warn("Invalid FIREBASE_WEBAPP_CONFIG; using explicit Firebase environment variables.");
+  }
+  return null;
+}
+
+const hostedConfig = appHostingWebConfig();
+
 export const firebaseConfig = {
-  apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
-  authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,
-  projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,
-  storageBucket: process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET,
-  messagingSenderId: process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID,
-  appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID,
+  apiKey: hostedConfig?.apiKey ?? process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
+  authDomain: hostedConfig?.authDomain ?? process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,
+  projectId: hostedConfig?.projectId ?? process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,
+  storageBucket: hostedConfig?.storageBucket ?? process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET,
+  messagingSenderId: hostedConfig?.messagingSenderId ?? process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID,
+  appId: hostedConfig?.appId ?? process.env.NEXT_PUBLIC_FIREBASE_APP_ID,
   measurementId: process.env.NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID,
 };
 
