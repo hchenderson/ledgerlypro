@@ -38,6 +38,7 @@ import {
 } from "@/lib/financial-aggregates";
 import {
   prepareTransactionImport,
+  TransactionImportPersistenceError,
   type TransactionImportSummary,
 } from "@/lib/transaction-import";
 import type { FinancialDateRange } from "@/lib/financial-summary";
@@ -58,6 +59,7 @@ import {
 } from "@/lib/transaction-allocations";
 import { transactionLedgerDate } from "@/lib/ledger-date";
 import { canonicalMoneyFields, moneyMinor } from "@/lib/money";
+import { withoutUndefined } from "@/lib/firestore-values";
 
 interface TransactionQueryResult {
   transactions: Transaction[];
@@ -843,14 +845,15 @@ export function TransactionDataProvider({
         existingTransactions,
       );
 
+      let imported = 0;
       for (const transactionChunk of chunkArray(prepared.transactions, 225)) {
         const batch = writeBatch(db);
         for (const transaction of transactionChunk) {
           const newDocRef = doc(collRef);
-          const nextTransaction: Transaction = {
+          const nextTransaction = withoutUndefined({
             ...transaction,
             id: newDocRef.id,
-          };
+          }) as Transaction;
           batch.set(newDocRef, nextTransaction);
           const event = envelopeEventForTransaction(
             nextTransaction,
@@ -863,18 +866,50 @@ export function TransactionDataProvider({
             );
           }
         }
-        await batch.commit();
+        try {
+          await batch.commit();
+          imported += transactionChunk.length;
+        } catch (error) {
+          console.error("Transaction import persistence failed", {
+            operation: "transactions.import",
+            imported,
+            duplicates: prepared.duplicates,
+            errorCode: typeof error === "object" && error && "code" in error
+              ? String(error.code)
+              : undefined,
+          });
+          throw new TransactionImportPersistenceError(
+            imported > 0
+              ? `The import stopped after ${imported} transaction${imported === 1 ? "" : "s"} was saved.`
+              : "The transaction import could not be saved.",
+            { imported, duplicates: prepared.duplicates, cause: error },
+          );
+        }
       }
 
-      await rebuildYears(
-        prepared.transactions
-          .map((transaction) => Number(transaction.ledgerDate?.slice(0, 4)))
-          .filter(Number.isFinite),
-      );
+      let summaryRebuildFailed = false;
+      try {
+        await rebuildYears(
+          prepared.transactions
+            .map((transaction) => Number(transaction.ledgerDate?.slice(0, 4)))
+            .filter(Number.isFinite),
+        );
+      } catch (error) {
+        summaryRebuildFailed = true;
+        console.error("Transaction import summary rebuild failed", {
+          operation: "transactions.import.summary-rebuild",
+          imported,
+          duplicates: prepared.duplicates,
+          errorCode: typeof error === "object" && error && "code" in error
+            ? String(error.code)
+            : undefined,
+        });
+      }
 
       return {
-        imported: prepared.transactions.length,
+        imported,
         duplicates: prepared.duplicates,
+        summaryRebuildFailed,
       };
     },
     [primaryAccountId, rebuildYears, user],

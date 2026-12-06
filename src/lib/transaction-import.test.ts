@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { prepareTransactionImport } from './transaction-import';
+import { prepareTransactionImport, TransactionImportPersistenceError } from './transaction-import';
 import type { Transaction } from '@/types';
 
 const existing: Transaction = {
@@ -14,6 +14,30 @@ const existing: Transaction = {
 };
 
 describe('prepareTransactionImport', () => {
+  it('keeps a retry idempotent after a prior chunk was acknowledged', () => {
+    const imported = [
+      { date: '2026-07-02', description: 'Coffee Shop', amount: 5, type: 'expense' as const, category: 'Dining' },
+      { date: '2026-07-03', description: 'Book Store', amount: 25, type: 'expense' as const, category: 'Books' },
+    ];
+    const firstAttempt = prepareTransactionImport(imported, []);
+    expect(firstAttempt.transactions).toHaveLength(2);
+    const retry = prepareTransactionImport(imported, [
+      { id: 'saved', ...imported[0] },
+    ]);
+    expect(retry.transactions).toEqual([imported[1]]);
+    expect(retry.duplicates).toBe(1);
+  });
+
+  it('exposes partial-write metadata without treating it as a clean success', () => {
+    const error = new TransactionImportPersistenceError('stopped', {
+      imported: 225,
+      duplicates: 2,
+    });
+    expect(error.imported).toBe(225);
+    expect(error.duplicates).toBe(2);
+    expect(error.name).toBe('TransactionImportPersistenceError');
+  });
+
   it('skips probable duplicates already stored and repeated inside the CSV', () => {
     const newTransaction: Omit<Transaction, 'id'> = {
       date: '2026-07-02T12:00:00.000Z',

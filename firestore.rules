@@ -516,15 +516,18 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    function validSettings(data) {
-      return data.keys().hasOnly([
+    function settingsAllowedKeys() {
+      return [
           'onboardingComplete', 'showInstructions', 'activeYear', 'firstYear',
           'budgetingMode', 'envelopeSettings', 'forecastSettings',
           'dashboardPreferences', 'reportingTimeZone', 'startingBalance',
           'accountSchemaVersion', 'categorySchemaVersion',
           'dataSchemaVersion', 'primaryAccountId', 'uiLayout'
-        ])
-        && (!data.keys().hasAny(['activeYear'])
+        ];
+    }
+
+    function validSettingsValues(data) {
+      return (!data.keys().hasAny(['activeYear'])
           || (data.activeYear is int && data.activeYear >= 1900 && data.activeYear <= 2200))
         && (!data.keys().hasAny(['firstYear'])
           || (data.firstYear is int && data.firstYear >= 1900 && data.firstYear <= 2200))
@@ -540,11 +543,28 @@ service cloud.firestore {
           || data.uiLayout in ['clarified', 'bookkeepers-desk', 'financial-brief']);
     }
 
+    function validSettingsShape(data) {
+      return data.keys().hasOnly(settingsAllowedKeys())
+        && validSettingsValues(data);
+    }
+
+    // Existing accounts can contain legacy settings fields from versions that
+    // predate the reviewed schema. An update may change only current fields;
+    // it must preserve, rather than delete or mutate, unknown legacy fields.
+    function validSettingsUpdate() {
+      return request.resource.data.diff(resource.data).affectedKeys()
+        .hasOnly(settingsAllowedKeys())
+        && validSettingsValues(request.resource.data);
+    }
+
     match /users/{userId}/settings/{settingId} {
       allow read: if isOwner(userId) && settingId == 'main';
-      allow create, update: if isOwner(userId)
+      allow create: if isOwner(userId)
         && settingId == 'main'
-        && validSettings(request.resource.data);
+        && validSettingsShape(request.resource.data);
+      allow update: if isOwner(userId)
+        && settingId == 'main'
+        && validSettingsUpdate();
       allow delete: if false;
     }
 

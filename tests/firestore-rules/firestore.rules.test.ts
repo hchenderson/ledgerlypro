@@ -356,6 +356,25 @@ describe("collection-specific contracts", () => {
     }));
   });
 
+  it("preserves legacy settings fields while allowing current preference updates", async () => {
+    await seed(`users/${ALICE}/settings/main`, {
+      onboardingComplete: true,
+      uiMode: "legacy-brief",
+      legacyTourVersion: 3,
+    });
+    const alice = environment.authenticatedContext(ALICE).firestore();
+    await assertSucceeds(setDoc(
+      doc(alice, `users/${ALICE}/settings/main`),
+      { uiLayout: "bookkeepers-desk" },
+      { merge: true },
+    ));
+    await assertFails(setDoc(
+      doc(alice, `users/${ALICE}/settings/main`),
+      { uiMode: "mutated" },
+      { merge: true },
+    ));
+  });
+
   it("preserves provider-owned account fields during user edits", async () => {
     await seed(`users/${ALICE}/accounts/plaid-account`, manualAccount("plaid-account", {
       plaidItemId: "item-1",

@@ -33,6 +33,7 @@ import { useAccounts } from "@/hooks/use-accounts";
 import { useAllTransactions } from "@/hooks/use-transactions";
 import {
   prepareTransactionImport,
+  TransactionImportPersistenceError,
   type TransactionImportSummary,
 } from "@/lib/transaction-import";
 import { calendarDateToLedgerDate } from "@/lib/ledger-date";
@@ -365,15 +366,26 @@ export function ImportTransactionsDialog({
       const result = await onTransactionsImported(transactionsToImport);
       toast({
           title: "Import complete",
-          description: `${result.imported} added${result.duplicates ? `; ${result.duplicates} probable duplicate${result.duplicates === 1 ? '' : 's'} skipped` : ''}.`,
+          description: `${result.imported} added${result.duplicates ? `; ${result.duplicates} probable duplicate${result.duplicates === 1 ? '' : 's'} skipped` : ''}${result.summaryRebuildFailed ? ". Financial summaries are refreshing and will catch up shortly." : "."}`,
       });
       handleClose(false);
     } catch (error) {
       console.error('Transaction import failed:', error);
+      if (error instanceof TransactionImportPersistenceError && error.imported > 0) {
+        toast({
+          variant: 'destructive',
+          title: 'Import partially complete',
+          description: `${error.imported} transaction${error.imported === 1 ? '' : 's'} saved before the failure. Retry the import to safely continue; probable duplicates will be skipped.`,
+        });
+        setIsLoading(false);
+        return;
+      }
       toast({
         variant: 'destructive',
         title: 'Import failed',
-        description: 'Nothing was marked complete. Please try the import again.',
+        description: error instanceof Error
+          ? error.message
+          : 'No transactions were saved. Check your connection and try again.',
       });
       setIsLoading(false);
     }
