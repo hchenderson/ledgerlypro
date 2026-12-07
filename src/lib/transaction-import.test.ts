@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { prepareTransactionImport, TransactionImportPersistenceError } from './transaction-import';
+import {
+  prepareTransactionImport,
+  TransactionImportPersistenceError,
+  validateTransactionImport,
+} from './transaction-import';
 import type { Transaction } from '@/types';
 
 const existing: Transaction = {
@@ -70,5 +74,48 @@ describe('prepareTransactionImport', () => {
 
     expect(result.transactions).toHaveLength(1);
     expect(result.duplicates).toBe(0);
+  });
+});
+
+describe('validateTransactionImport', () => {
+  const validImport = {
+    date: '2026-07-02',
+    ledgerDate: '2026-07-02',
+    description: 'Coffee Shop',
+    amount: 5,
+    amountMinor: 500,
+    currency: 'USD' as const,
+    type: 'expense' as const,
+    category: 'Dining',
+    categoryId: 'dining',
+    accountId: 'checking',
+  };
+
+  it('accepts the canonical CSV transaction shape', () => {
+    expect(validateTransactionImport(validImport)).toBeNull();
+  });
+
+  it('identifies fields that Firestore rules would reject before a batch commit', () => {
+    expect(validateTransactionImport({
+      ...validImport,
+      description: 'x'.repeat(501),
+    })).toEqual({
+      field: 'description',
+      message: 'Description must be 500 characters or fewer.',
+    });
+    expect(validateTransactionImport({
+      ...validImport,
+      amountMinor: 501,
+    })).toEqual({
+      field: 'amountMinor',
+      message: 'Amount must contain no more than two decimal places.',
+    });
+    expect(validateTransactionImport({
+      ...validImport,
+      source: 'plaid',
+    })).toEqual({
+      field: 'source',
+      message: 'Imported transactions must use the actual source.',
+    });
   });
 });

@@ -1,8 +1,68 @@
 # Persistence failure investigation
 
+## Reopened production CSV incident — 2026-12-07
+
+The interface preference repair remains verified and was not changed in this
+follow-up. The production CSV report included a Firebase `permission-denied`
+from the primary `transactions.import` persistence path with zero acknowledged
+writes. The exact user account and browser session were not available for
+authorized reproduction, so the historical rejected document cannot be named
+as a verified fact.
+
+### Production parity checks
+
+- App Hosting backend: `studio`, project `ledgerly-pro`.
+- Serving application commit: `4beac2c57842a774ed522d3c2376a4505557e8be`
+  (the PR #15 merge), revision `studio-build-2026-12-06-002`.
+- The redundant same-commit rollout completed successfully and is receiving
+  100% of traffic.
+- Active Firestore ruleset: `37d49876-e638-481e-851a-5e5163cdedae`, released
+  2026-12-06. Its transaction and legacy-settings rules match the repository
+  `firestore.rules`.
+- The production custom domain and App Hosting origin returned the same
+  App Hosting cache tag. The browser bundle selected the managed Firebase web
+  configuration for project `ledgerly-pro` and app
+  `1:518656526145:web:21f0d6737e3fe1fa5b03c0`.
+- No Firestore permission-denied audit entries or current App Hosting server
+  errors identified a rejected production operation. Firestore App Check
+  enforcement did not reject the ordinary client smoke account.
+
+### Targeted production-equivalent smoke test
+
+An ephemeral synthetic Firebase user was created with client email/password
+authentication. Admin SDK access was used only to seed legacy-shaped fixture
+documents and clean them up; all transaction writes under test used the normal
+client SDK and user authentication. Manual and CSV-shaped transaction writes
+passed at 1, 2, 10, 20, 50, 100, 225, and 500 operations. A read-after-write
+check passed, and the user plus all synthetic transactions were deleted.
+
+This rules out a general production ruleset failure, the current Firestore
+batch boundary, legacy account fields, and a missing parent account/category as
+the cause. It does not prove that the unavailable production account has no
+custom claim, stale session, or invalid row payload.
+
+### Follow-up repair and diagnostics
+
+The import path now validates the client-writable transaction contract before
+the first write. Overlong descriptions, invalid money rollups, invalid account
+or category identifiers, ledger-date mismatches, and forbidden source values
+produce an actionable import error instead of allowing a batch-wide
+`permission-denied` to obscure the offending row.
+
+Batch failure logging now records only sanitized metadata: correlation ID,
+stage, batch number and size, operation count, transaction/event write counts,
+path patterns, attempted and acknowledged counts, error code, App Check
+configuration state, and build identifier. It does not log descriptions,
+amounts, raw CSV data, UIDs, tokens, or credentials.
+
+The remaining production incident is therefore classified as **awaiting
+production acceptance testing for the reported account**. A reproduction with
+the new build and the reported account is required before attributing the
+historical denial to a specific auth claim, browser state, or row field.
+
 Prepared: 2026-12-06
 
-## Scope and production baseline
+## Historical baseline for the original PR #15 investigation
 
 Investigation branch: `codex/persistence-failure-fix`.
 
@@ -71,6 +131,8 @@ should still be cleaned up in a separately reviewed configuration change.
 - Existing full browser suite: two unrelated pre-existing failures remain in
   the budgets-month label and Budget Portal spending expectation.
 
-No production records were written, deleted, migrated, or used as test data.
-Production smoke testing and rollout remain pending repository authentication,
-CI/PR approval, and an authorized test account.
+No production records were written, deleted, or migrated during the original
+investigation. At that time, production smoke testing and rollout remained
+pending repository authentication, CI/PR approval, and an authorized test
+account. The reopened follow-up's synthetic production smoke results are
+recorded above.

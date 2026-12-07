@@ -1,6 +1,11 @@
 import type { Transaction } from '@/types';
 import { transactionLedgerDate } from '@/lib/ledger-date';
-import { moneyMinor } from '@/lib/money';
+import { MAX_MONEY_MINOR, moneyMinor } from '@/lib/money';
+
+export type TransactionImportValidationIssue = {
+  field: string;
+  message: string;
+};
 
 export type TransactionImportSummary = {
   imported: number;
@@ -11,16 +16,85 @@ export type TransactionImportSummary = {
 export class TransactionImportPersistenceError extends Error {
   readonly imported: number;
   readonly duplicates: number;
+  readonly stage?: "validation" | "transaction-batch";
+  readonly errorCode?: string;
 
   constructor(
     message: string,
-    details: { imported: number; duplicates: number; cause?: unknown },
+    details: {
+      imported: number;
+      duplicates: number;
+      cause?: unknown;
+      stage?: "validation" | "transaction-batch";
+      errorCode?: string;
+    },
   ) {
     super(message, { cause: details.cause });
     this.name = "TransactionImportPersistenceError";
     this.imported = details.imported;
     this.duplicates = details.duplicates;
+    this.stage = details.stage;
+    this.errorCode = details.errorCode;
   }
+}
+
+/**
+ * Mirrors the client-writable portion of firestore.rules for imported rows.
+ * This is not a security boundary; it gives users a row-independent explanation
+ * before a batch commit can turn one invalid row into permission-denied.
+ */
+export function validateTransactionImport(
+  transaction: Omit<Transaction, 'id'>,
+): TransactionImportValidationIssue | null {
+  if (!transaction.description.trim()) {
+    return { field: "description", message: "Description is required." };
+  }
+  if (transaction.description.length > 500) {
+    return { field: "description", message: "Description must be 500 characters or fewer." };
+  }
+  if (!transaction.date || transaction.date.length < 10 || transaction.date.length > 64) {
+    return { field: "date", message: "Date must be a valid calendar date." };
+  }
+  if (transaction.ledgerDate && !/^\d{4}-\d{2}-\d{2}$/.test(transaction.ledgerDate)) {
+    return { field: "ledgerDate", message: "Ledger date must use YYYY-MM-DD format." };
+  }
+  if (transaction.ledgerDate && transaction.ledgerDate !== transaction.date) {
+    return { field: "ledgerDate", message: "Ledger date must match the transaction date." };
+  }
+  if (!Number.isFinite(transaction.amount) || transaction.amount < 0 || transaction.amount > 90_000_000_000) {
+    return { field: "amount", message: "Amount is outside Ledgerly's supported range." };
+  }
+  if (
+    transaction.amountMinor !== undefined
+    && (!Number.isSafeInteger(transaction.amountMinor)
+      || transaction.amountMinor < 0
+      || transaction.amountMinor > MAX_MONEY_MINOR
+      || transaction.amountMinor !== Math.trunc(transaction.amount * 100))
+  ) {
+    return { field: "amountMinor", message: "Amount must contain no more than two decimal places." };
+  }
+  if (!['income', 'expense', 'transfer'].includes(transaction.type)) {
+    return { field: "type", message: "Transaction type is not supported." };
+  }
+  if (transaction.category.length > 500) {
+    return { field: "category", message: "Category must be 500 characters or fewer." };
+  }
+  if (transaction.accountId !== undefined
+    && (typeof transaction.accountId !== "string"
+      || transaction.accountId.length === 0
+      || transaction.accountId.length > 200)) {
+    return { field: "accountId", message: "The selected account is invalid." };
+  }
+  if (transaction.categoryId !== undefined
+    && (typeof transaction.categoryId !== "string"
+      || transaction.categoryId.length === 0
+      || transaction.categoryId.length > 500)) {
+    return { field: "categoryId", message: "The selected category is invalid." };
+  }
+  if (transaction.source !== undefined && transaction.source !== "actual") {
+    return { field: "source", message: "Imported transactions must use the actual source." };
+  }
+  return null;
 }
 
 export function transactionFingerprint(

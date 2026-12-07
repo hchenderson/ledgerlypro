@@ -27,7 +27,7 @@ import type { User } from "firebase/auth";
 
 import { useAuth } from "@/hooks/use-auth";
 import { useAccounts } from "@/hooks/use-accounts";
-import { db } from "@/lib/firebase";
+import { appCheck, db } from "@/lib/firebase";
 import { authenticatedFetch } from "@/lib/authenticated-fetch";
 import { chunkArray } from "@/lib/batching";
 import {
@@ -39,6 +39,7 @@ import {
 import {
   prepareTransactionImport,
   TransactionImportPersistenceError,
+  validateTransactionImport,
   type TransactionImportSummary,
 } from "@/lib/transaction-import";
 import type { FinancialDateRange } from "@/lib/financial-summary";
@@ -819,6 +820,7 @@ export function TransactionDataProvider({
       importedTransactions: Omit<Transaction, "id">[],
     ): Promise<TransactionImportSummary> => {
       if (!user) throw new Error("User not authenticated");
+      const importCorrelationId = crypto.randomUUID();
       const collRef = transactionCollection(user.uid);
       const existingSnapshot = await getDocs(query(collRef, orderBy("date", "desc")));
       const existingTransactions =
@@ -845,9 +847,32 @@ export function TransactionDataProvider({
         existingTransactions,
       );
 
+      for (const [index, transaction] of prepared.transactions.entries()) {
+        const issue = validateTransactionImport(transaction);
+        if (!issue) continue;
+        const message = `Imported transaction ${index + 1}: ${issue.message}`;
+        console.error("Transaction import validation failed", {
+          operation: "transactions.import",
+          stage: "validation",
+          importCorrelationId,
+          rowNumber: index + 1,
+          field: issue.field,
+          errorCode: "invalid-transaction",
+          attemptedTransactionCount: prepared.transactions.length,
+          duplicates: prepared.duplicates,
+        });
+        throw new TransactionImportPersistenceError(message, {
+          imported: 0,
+          duplicates: prepared.duplicates,
+          stage: "validation",
+          errorCode: "invalid-transaction",
+        });
+      }
+
       let imported = 0;
-      for (const transactionChunk of chunkArray(prepared.transactions, 225)) {
+      for (const [batchIndex, transactionChunk] of chunkArray(prepared.transactions, 225).entries()) {
         const batch = writeBatch(db);
+        let envelopeEventWrites = 0;
         for (const transaction of transactionChunk) {
           const newDocRef = doc(collRef);
           const nextTransaction = withoutUndefined({
@@ -860,6 +885,7 @@ export function TransactionDataProvider({
             primaryAccountId,
           );
           if (event) {
+            envelopeEventWrites += 1;
             batch.set(
               doc(envelopeEventCollection(user.uid), event.id),
               event,
@@ -872,8 +898,30 @@ export function TransactionDataProvider({
         } catch (error) {
           console.error("Transaction import persistence failed", {
             operation: "transactions.import",
+            stage: "transaction-batch",
+            importCorrelationId,
+            batchNumber: batchIndex + 1,
+            batchSize: transactionChunk.length,
+            operationCount: transactionChunk.length + envelopeEventWrites,
+            transactionWriteCount: transactionChunk.length,
+            envelopeEventWriteCount: envelopeEventWrites,
+            pathPatterns: [
+              "users/{uid}/transactions/{transactionId}",
+              ...(envelopeEventWrites > 0
+                ? ["users/{uid}/envelopeEvents/{eventId}"]
+                : []),
+            ],
+            writeOperationKinds: [
+              "transactions.create",
+              ...(envelopeEventWrites > 0 ? ["envelopeEvents.create"] : []),
+            ],
+            attemptedTransactionCount: prepared.transactions.length,
             imported,
+            acknowledgedTransactionCount: imported,
             duplicates: prepared.duplicates,
+            authenticated: Boolean(user),
+            appCheckConfigured: Boolean(appCheck),
+            buildId: process.env.NEXT_PUBLIC_BUILD_ID ?? "unknown",
             errorCode: typeof error === "object" && error && "code" in error
               ? String(error.code)
               : undefined,
@@ -882,7 +930,15 @@ export function TransactionDataProvider({
             imported > 0
               ? `The import stopped after ${imported} transaction${imported === 1 ? "" : "s"} was saved.`
               : "The transaction import could not be saved.",
-            { imported, duplicates: prepared.duplicates, cause: error },
+            {
+              imported,
+              duplicates: prepared.duplicates,
+              cause: error,
+              stage: "transaction-batch",
+              errorCode: typeof error === "object" && error && "code" in error
+                ? String(error.code)
+                : undefined,
+            },
           );
         }
       }
