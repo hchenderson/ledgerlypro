@@ -58,6 +58,20 @@ const manualAccount = (id: string, overrides: Record<string, unknown> = {}) => (
   ...overrides,
 });
 
+const csvImportTransaction = (id: string, amount = 12.34) => ({
+  id,
+  date: "2026-02-03",
+  ledgerDate: "2026-02-03",
+  description: `CSV row ${id}`,
+  amount,
+  amountMinor: Math.round(amount * 100),
+  currency: "USD",
+  type: "expense",
+  category: "Groceries",
+  categoryId: "groceries",
+  accountId: "checking",
+});
+
 async function seed(path: string, data: Record<string, unknown>) {
   await environment.withSecurityRulesDisabled(async (context) => {
     await setDoc(doc(context.firestore(), path), data);
@@ -292,6 +306,69 @@ describe("transactions and DATA-001 compatibility", () => {
 });
 
 describe("collection-specific contracts", () => {
+  it("allows CSV-shaped imports in bounded batches for legacy account data", async () => {
+    await seed(`users/${ALICE}/accounts/checking`, {
+      ...manualAccount("checking"),
+      legacyInstitutionCode: "retained-only",
+    });
+    await seed(`users/${ALICE}/categories/groceries`, {
+      id: "groceries",
+      name: "Groceries",
+      type: "expense",
+      subCategories: [],
+      legacyCategoryColor: "retained-only",
+    });
+    await seed(`users/${ALICE}/settings/main`, {
+      onboardingComplete: true,
+      legacySettingsVersion: 2,
+    });
+
+    const alice = environment.authenticatedContext(ALICE).firestore();
+    for (const batchSize of [1, 2, 10, 20, 50, 100, 225, 500]) {
+      const batch = writeBatch(alice);
+      for (let index = 0; index < batchSize; index += 1) {
+        const id = `csv-${batchSize}-${index}`;
+        batch.set(
+          doc(alice, `users/${ALICE}/transactions/${id}`),
+          csvImportTransaction(id),
+        );
+      }
+      await assertSucceeds(batch.commit());
+    }
+  });
+
+  it("denies the same CSV-shaped import for another authenticated user", async () => {
+    const bob = environment.authenticatedContext(BOB).firestore();
+    await assertFails(
+      setDoc(
+        doc(bob, `users/${ALICE}/transactions/cross-user-csv`),
+        csvImportTransaction("cross-user-csv"),
+      ),
+    );
+  });
+
+  it("denies CSV rows that violate the client transaction contract", async () => {
+    const alice = environment.authenticatedContext(ALICE).firestore();
+    await assertFails(
+      setDoc(
+        doc(alice, `users/${ALICE}/transactions/overlong-description`),
+        {
+          ...csvImportTransaction("overlong-description"),
+          description: "x".repeat(501),
+        },
+      ),
+    );
+    await assertFails(
+      setDoc(
+        doc(alice, `users/${ALICE}/transactions/mismatched-money`),
+        {
+          ...csvImportTransaction("mismatched-money"),
+          amountMinor: 1235,
+        },
+      ),
+    );
+  });
+
   it("allows representative legitimate setup, budget, envelope, and report-view batch writes", async () => {
     const alice = environment.authenticatedContext(ALICE).firestore();
     const batch = writeBatch(alice);
