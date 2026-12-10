@@ -1,0 +1,98 @@
+date,description,credit,debit,category
+2026-08-01,Synthetic debit 1,,$312.28,Groceries
+2026-08-02,Synthetic debit 2,,$40.62,Groceries
+2026-08-03,Synthetic debit 3,,$276.90,Groceries
+2026-08-04,Synthetic debit 4,,$522.45,Groceries
+2026-08-05,Synthetic debit 5,,$496.32,Groceries
+2026-08-06,Synthetic debit 6,,$496.32,Groceries
+2026-08-07,Synthetic debit 7,,$496.32,Groceries
+2026-08-08,Synthetic debit 8,,$496.32,Groceries
+2026-08-09,Synthetic debit 9,,$496.32,Groceries
+2026-08-10,Synthetic debit 10,,$496.32,Groceries
+2026-08-11,Synthetic debit 11,,$496.32,Groceries
+2026-08-12,Synthetic debit 12,,$496.32,Groceries
+2026-08-13,Synthetic debit 13,,$496.32,Groceries
+2026-08-14,Synthetic debit 14,,$496.32,Groceries
+2026-08-15,Synthetic debit 15,,$496.32,Groceries
+2026-08-16,Synthetic debit 16,,$496.32,Groceries
+2026-08-17,Synthetic debit 17,,$496.32,Groceries
+2026-08-18,Synthetic debit 18,,$496.32,Groceries
+2026-08-19,Synthetic debit 19,,$496.32,Groceries
+2026-08-20,Synthetic debit 20,,$496.32,Groceries
+2026-08-21,Synthetic debit 21,,$496.32,Groceries
+2026-08-22,Synthetic debit 22,,$496.32,Groceries
+2026-08-23,Synthetic debit 23,,$496.32,Groceries
+2026-08-24,Synthetic debit 24,,$496.32,Groceries
+2026-08-25,Synthetic debit 25,,$496.32,Groceries
+2026-08-26,Synthetic debit 26,,$496.32,Groceries
+2026-08-27,Synthetic debit 27,,$496.32,Groceries
+2026-08-28,Synthetic debit 28,,$496.32,Groceries
+2026-08-29,Synthetic debit 29,,$496.32,Groceries
+2026-08-30,Synthetic debit 30,,$496.32,Groceries
+2026-08-31,Synthetic debit 31,,$496.32,Groceries
+2026-09-01,Synthetic debit 32,,$496.32,Groceries
+2026-09-02,Synthetic debit 33,,$496.32,Groceries
+2026-09-03,Synthetic debit 34,,$496.32,Groceries
+2026-09-04,Synthetic debit 35,,$496.32,Groceries
+2026-09-05,Synthetic debit 36,,$496.32,Groceries
+2026-09-06,Synthetic debit 37,,$496.32,Groceries
+2026-09-07,Synthetic debit 38,,$496.32,Groceries
+2026-09-08,Synthetic debit 39,,$496.32,Groceries
+2026-09-09,Synthetic debit 40,,$496.32,Groceries
+2026-09-10,Synthetic debit 41,,$496.32,Groceries
+2026-09-11,Synthetic debit 42,,$496.32,Groceries
+2026-09-12,Synthetic debit 43,,$496.32,Groceries
+2026-09-13,Synthetic debit 44,,$496.32,Groceries
+2026-09-14,Synthetic debit 45,,$496.32,Groceries
+2026-09-15,Synthetic debit 46,,$496.32,Groceries
+2026-09-16,Synthetic debit 47,,$496.32,Groceries
+2026-09-17,Synthetic debit 48,,$496.32,Groceries
+2026-09-18,Synthetic debit 49,,$496.32,Groceries
+2026-09-19,Synthetic debit 50,,$496.32,Groceries
+2026-09-20,Synthetic debit 51,,$496.32,Groceries
+2026-09-21,Synthetic debit 52,,$496.11,Groceries
+2026-10-01,Synthetic credit 1,$132.89,,Other Income
+2026-10-02,Synthetic credit 2,$535.71,,Other Income
+2026-10-03,Synthetic credit 3,$535.71,,Other Income
+2026-10-04,Synthetic credit 4,$535.71,,Other Income
+2026-10-05,Synthetic credit 5,$535.71,,Other Income
+2026-10-06,Synthetic credit 6,$535.71,,Other Income
+2026-10-07,Synthetic credit 7,$535.71,,Other Income
+2026-10-08,Synthetic credit 8,$535.71,,Other Income
+2026-10-09,Synthetic credit 9,$535.71,,Other Income
+2026-10-10,Synthetic credit 10,$535.71,,Other Income
+2026-10-11,Synthetic credit 11,$535.71,,Other Income
+2026-10-12,Synthetic credit 12,$535.71,,Other Income
+2026-10-13,Synthetic credit 13,$535.71,,Other Income
+2026-10-14,Synthetic credit 14,$535.71,,Other Income
+2026-10-15,Synthetic credit 15,$535.71,,Other Income
+2026-10-16,Synthetic credit 16,$535.71,,Other Income
+2026-10-17,Synthetic credit 17,$535.71,,Other Income
+2026-10-18,Synthetic credit 18,$535.71,,Other Income
+2026-10-19,Synthetic credit 19,$535.71,,Other Income
+2026-10-20,Synthetic credit 20,$535.71,,Other Income
+2026-10-21,Synthetic credit 21,$535.71,,Other Income
+2026-10-22,Synthetic credit 22,$535.71,,Other Income
+2026-10-23,Synthetic credit 23,$535.71,,Other Income
+2026-10-24,Synthetic credit 24,$535.71,,Other Income
+2026-10-25,Synthetic credit 25,$535.71,,Other Income
+2026-10-26,Synthetic credit 26,$535.71,,Other Income
+2026-10-27,Synthetic credit 27,$535.71,,Other Income
+2026-10-28,Synthetic credit 28,$535.71,,Other Income
+2026-10-29,Synthetic credit 29,$535.71,,Other Income
+2026-10-30,Synthetic credit 30,$535.71,,Other Income
+2026-10-31,Synthetic credit 31,$535.71,,Other Income
+2026-11-01,Synthetic credit 32,$535.71,,Other Income
+2026-11-02,Synthetic credit 33,$535.71,,Other Income
+2026-11-03,Synthetic credit 34,$535.71,,Other Income
+2026-11-04,Synthetic credit 35,$535.71,,Other Income
+2026-11-05,Synthetic credit 36,$535.71,,Other Income
+2026-11-06,Synthetic credit 37,$535.71,,Other Income
+2026-11-07,Synthetic credit 38,$535.71,,Other Income
+2026-11-08,Synthetic credit 39,$535.71,,Other Income
+2026-11-09,Synthetic credit 40,$535.71,,Other Income
+2026-11-10,Synthetic credit 41,$535.71,,Other Income
+2026-11-11,Synthetic credit 42,$535.71,,Other Income
+2026-11-12,Synthetic credit 43,$535.71,,Other Income
+2026-11-13,Synthetic credit 44,$535.71,,Other Income
+2026-11-14,Synthetic credit 45,$0.26,,Other Income

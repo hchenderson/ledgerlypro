@@ -1,6 +1,6 @@
 import type { Transaction } from '@/types';
 import { transactionLedgerDate } from '@/lib/ledger-date';
-import { MAX_MONEY_MINOR, moneyMinor } from '@/lib/money';
+import { MAX_MONEY_MINOR, moneyMinor, parseMoneyToMinor } from '@/lib/money';
 
 export type TransactionImportValidationIssue = {
   field: string;
@@ -69,7 +69,16 @@ export function validateTransactionImport(
     && (!Number.isSafeInteger(transaction.amountMinor)
       || transaction.amountMinor < 0
       || transaction.amountMinor > MAX_MONEY_MINOR
-      || transaction.amountMinor !== Math.trunc(transaction.amount * 100))
+      || (() => {
+        try {
+          // Do not derive cents with binary floating-point multiplication. The
+          // original decimal representation is already canonical for a number
+          // produced by parseMoneyToMinor/minorToMajor.
+          return transaction.amountMinor !== Math.abs(parseMoneyToMinor(transaction.amount));
+        } catch {
+          return true;
+        }
+      })())
   ) {
     return { field: "amountMinor", message: "Amount must contain no more than two decimal places." };
   }
