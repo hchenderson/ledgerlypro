@@ -58,13 +58,13 @@ const manualAccount = (id: string, overrides: Record<string, unknown> = {}) => (
   ...overrides,
 });
 
-const csvImportTransaction = (id: string, amount = 12.34) => ({
+const csvImportTransaction = (id: string, amountMinor = 1234) => ({
   id,
   date: "2026-02-03",
   ledgerDate: "2026-02-03",
   description: `CSV row ${id}`,
-  amount,
-  amountMinor: Math.round(amount * 100),
+  amount: amountMinor / 100,
+  amountMinor,
   currency: "USD",
   type: "expense",
   category: "Groceries",
@@ -367,6 +367,48 @@ describe("collection-specific contracts", () => {
         },
       ),
     );
+    await assertFails(
+      setDoc(
+        doc(alice, `users/${ALICE}/transactions/fractional-cent`),
+        {
+          ...csvImportTransaction("fractional-cent"),
+          amount: 1.005,
+          amountMinor: 100,
+        },
+      ),
+    );
+  });
+
+  it("allows the complete 97-row import with decimal-sensitive amounts", async () => {
+    const alice = environment.authenticatedContext(ALICE).firestore();
+    const debitMinor = [
+      31228, 4062, 27690, 52245,
+      ...Array.from({ length: 47 }, () => 49632),
+      49611,
+    ];
+    const creditMinor = [
+      13289,
+      ...Array.from({ length: 43 }, () => 53571),
+      26,
+    ];
+    const batch = writeBatch(alice);
+    debitMinor.forEach((amountMinor, index) => {
+      const id = `synthetic-debit-${index}`;
+      batch.set(
+        doc(alice, `users/${ALICE}/transactions/${id}`),
+        { ...csvImportTransaction(id, amountMinor), type: "expense" },
+      );
+    });
+    creditMinor.forEach((amountMinor, index) => {
+      const id = `synthetic-credit-${index}`;
+      batch.set(
+        doc(alice, `users/${ALICE}/transactions/${id}`),
+        { ...csvImportTransaction(id, amountMinor), type: "income" },
+      );
+    });
+    await assertSucceeds(batch.commit());
+    expect(debitMinor.reduce((total, amount) => total + amount, 0)).toBe(2_497_540);
+    expect(creditMinor.reduce((total, amount) => total + amount, 0)).toBe(2_316_868);
   });
 
   it("allows representative legitimate setup, budget, envelope, and report-view batch writes", async () => {

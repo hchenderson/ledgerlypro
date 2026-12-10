@@ -34,7 +34,12 @@ service cloud.firestore {
           || (data.amountMinor is int
             && data.amountMinor >= 0
             && data.amountMinor <= 9000000000000
-            && data.amountMinor == int(data.amount * 100)))
+            // Allow only a sub-micro-cent representation error around the
+            // integer-cent value. This admits IEEE-754 artifacts such as
+            // 312.28 * 100 = 31227.999999999996, while rejecting real
+            // fractional cents such as 1.005.
+            && data.amount * 100 >= data.amountMinor - 0.000001
+            && data.amount * 100 <= data.amountMinor + 0.000001))
         && (!data.keys().hasAny(['currency']) || data.currency == 'USD');
     }
 
@@ -46,7 +51,8 @@ service cloud.firestore {
           || (data.amountMinor is int
             && data.amountMinor >= -9000000000000
             && data.amountMinor <= 9000000000000
-            && data.amountMinor == int(data.amount * 100)))
+            && data.amount * 100 >= data.amountMinor - 0.000001
+            && data.amount * 100 <= data.amountMinor + 0.000001))
         && (!data.keys().hasAny(['currency']) || data.currency == 'USD');
     }
 

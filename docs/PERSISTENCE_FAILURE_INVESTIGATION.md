@@ -1,5 +1,36 @@
 # Persistence failure investigation
 
+## Floating-point monetary validation repair — 2026-12-10
+
+The remaining CSV import failure was reproduced independently of the reported
+spreadsheet. The validator added in PR #16 canonicalized valid decimal input to
+integer cents, then compared those cents with `Math.trunc(amount * 100)`. That
+comparison rejects valid IEEE-754 values such as `312.28`, whose multiplied
+runtime value is `31227.999999999996`. The exact examples from the incident
+were reproduced in Node and are now permanent regression cases.
+
+The Firestore rules contained the same precision-sensitive condition through
+`int(data.amount * 100)`. This was the source of the original
+`permission-denied` possibility for a canonical import payload: even after the
+client validator was bypassed or corrected, a valid `{ amount: 312.28,
+amountMinor: 31228 }` payload could be rejected by the transaction money rule.
+The client now validates cents by parsing the decimal representation, and the
+rules accept only a sub-micro-cent representation error around the integer
+cents value. A genuine fractional-cent amount such as `1.005` remains
+rejected by the client and by the rules-equivalent regression tests.
+
+The CSV review path now carries `amountMinor` directly from the original
+credit/debit string through preview, duplicate fingerprinting, validation, and
+persistence. A 97-row synthetic fixture covers the incident values and
+reconciles to $24,975.40 debits, $23,168.68 credits, and -$1,806.72 net
+activity. The Firestore emulator verifies the complete 97-row batch and
+cross-user denial under the repository rules.
+
+The interface preference repair from PR #15/#16 remains unchanged. Production
+acceptance using the reported account is still required before this incident
+can be classified as fully closed; no production financial records are used by
+the regression tests.
+
 ## Reopened production CSV incident — 2026-12-07
 
 The interface preference repair remains verified and was not changed in this

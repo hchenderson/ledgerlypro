@@ -268,29 +268,36 @@ export function ImportTransactionsDialog({
             const creditCleaned = creditStr.replace(/[$,\s]/g, '').replace(/[^0-9.-]/g, '');
             const debitCleaned = debitStr.replace(/[$,\s]/g, '').replace(/[^0-9.-]/g, '');
             
-            const creditAmount = creditCleaned === '' ? 0 : minorToMajor(parseMoneyToMinor(creditCleaned));
-            const debitAmount = debitCleaned === '' ? 0 : minorToMajor(parseMoneyToMinor(debitCleaned));
+            const creditMinor = creditCleaned === '' ? 0 : parseMoneyToMinor(creditCleaned);
+            const debitMinor = debitCleaned === '' ? 0 : parseMoneyToMinor(debitCleaned);
+            const creditAmount = minorToMajor(creditMinor);
+            const debitAmount = minorToMajor(debitMinor);
+            let amountMinor: number | null = null;
             
             // Handle different scenarios
             if (!isNaN(creditAmount) && creditAmount > 0) {
               type = 'income';
               amountVal = Math.abs(creditAmount); // Ensure positive
+              amountMinor = Math.abs(creditMinor);
             } else if (!isNaN(debitAmount) && debitAmount > 0) {
               type = 'expense';
               amountVal = Math.abs(debitAmount); // Ensure positive
+              amountMinor = Math.abs(debitMinor);
             } else if (!isNaN(debitAmount) && debitAmount < 0) {
               // Handle negative values in debit column (some CSVs use negative for expenses)
               type = 'expense';
               amountVal = Math.abs(debitAmount);
+              amountMinor = Math.abs(debitMinor);
             } else if (!isNaN(creditAmount) && creditAmount < 0) {
               // Handle negative values in credit column
               type = 'expense';
               amountVal = Math.abs(creditAmount);
+              amountMinor = Math.abs(creditMinor);
             } else {
               return null;
             }
             
-            if (type === null || amountVal === null || amountVal === 0) {
+            if (type === null || amountVal === null || amountMinor === null || amountVal === 0) {
               return null;
             }
 
@@ -306,6 +313,7 @@ export function ImportTransactionsDialog({
 
             const transaction = {
               amount: amountVal,
+              amountMinor,
               date: calendarDateToLedgerDate(date),
               ledgerDate: calendarDateToLedgerDate(date),
               description: descriptionStr.trim(),

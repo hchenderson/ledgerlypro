@@ -34,6 +34,7 @@ describe("DATA-001 money and date conventions", () => {
 
   it("parses USD exactly once and rejects fractional cents", () => {
     expect(parseMoneyToMinor("12.30")).toBe(1230);
+    expect(parseMoneyToMinor("-40.62")).toBe(-4062);
     expect(canonicalMoneyFields("12.30")).toEqual({ amount: 12.3, amountMinor: 1230, currency: "USD" });
     expect(() => parseMoneyToMinor("1.005")).toThrow(/two decimal/);
   });
