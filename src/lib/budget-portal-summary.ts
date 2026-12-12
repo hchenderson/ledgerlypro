@@ -35,7 +35,8 @@ function asIso(value: unknown): string | null {
 }
 
 function budgetDate(budget: Budget, today: string) {
-  const [, month] = today.split("-").map(Number);
+  const [, todayMonth] = today.split("-").map(Number);
+  const month = budget.month ?? todayMonth;
   return ledgerDateToDate(
     `${budget.year}-${String(month).padStart(2, "0")}-01`,
   );
@@ -104,6 +105,7 @@ export function calculatePortalBudgetSummaries({
       id: budget.id,
       name: detail?.categoryName ?? categoryResult?.path.map((item) => item.name).join(" > ") ?? "Unavailable budget",
       period: budget.period,
+      ...(budget.month === undefined ? {} : { month: budget.month }),
       periodLabel: budget.period === "yearly"
         ? String(year)
         : new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" }).format(

@@ -297,20 +297,75 @@ service cloud.firestore {
     function validBudget(data, budgetId) {
       return data.keys().hasOnly([
           'id', 'categoryId', 'amount', 'amountMinor', 'currency',
-          'period', 'year', 'isFavorite'
+          'period', 'year', 'month', 'isFavorite'
         ])
         && data.keys().hasAll(['id', 'categoryId', 'amount', 'period', 'year'])
         && validDocumentId(data, budgetId)
         && validText(data.categoryId, 500)
         && validUnsignedMoney(data)
         && data.period in ['monthly', 'yearly']
-        && data.year is int && data.year >= 1900 && data.year <= 2200;
+        && data.year is int && data.year >= 1900 && data.year <= 2200
+        && (!data.keys().hasAny(['month'])
+          || (data.month is int && data.month >= 1 && data.month <= 12));
+    }
+
+    // Some pre-schema-review budgets contain legacy fields. Keep those fields
+    // intact while allowing an owner to change only the current budget values.
+    // Creates remain strict, and identity fields are still validated.
+    function validLegacyBudgetUpdate(data, previous, budgetId) {
+      return data.keys().hasAll(['id', 'categoryId', 'amount', 'period', 'year'])
+        && validDocumentId(data, budgetId)
+        && validText(data.categoryId, 500)
+        && validUnsignedMoney(data)
+        && data.period in ['monthly', 'yearly']
+        && data.year is int && data.year >= 1900 && data.year <= 2200
+        && (!data.keys().hasAny(['month'])
+          || (data.month is int && data.month >= 1 && data.month <= 12))
+        && data.diff(previous).affectedKeys().hasOnly([
+          'id', 'categoryId', 'amount', 'amountMinor', 'currency',
+          'period', 'year', 'month', 'isFavorite'
+        ]);
     }
 
     match /users/{userId}/budgets/{budgetId} {
       allow read: if isOwner(userId);
       allow create, update: if isOwner(userId)
         && validBudget(request.resource.data, budgetId);
+      allow update: if isOwner(userId)
+        && validLegacyBudgetUpdate(request.resource.data, resource.data, budgetId);
+      allow delete: if isOwner(userId);
+    }
+
+    function validBudgetImportHistory(data, importId) {
+      return data.keys().hasOnly([
+          'id', 'filename', 'importedAt', 'mode', 'year', 'createdCount',
+          'updatedCount', 'unchangedCount', 'skippedCount', 'invalidCount',
+          'status'
+        ])
+        && data.keys().hasAll([
+          'id', 'filename', 'importedAt', 'mode', 'createdCount',
+          'updatedCount', 'unchangedCount', 'skippedCount', 'invalidCount',
+          'status'
+        ])
+        && validDocumentId(data, importId)
+        && validText(data.filename, 240)
+        && data.importedAt is timestamp
+        && data.mode in ['create-only', 'update-only', 'create-and-update']
+        && (!data.keys().hasAny(['year'])
+          || (data.year is int && data.year >= 1900 && data.year <= 2200))
+        && data.createdCount is int && data.createdCount >= 0
+        && data.updatedCount is int && data.updatedCount >= 0
+        && data.unchangedCount is int && data.unchangedCount >= 0
+        && data.skippedCount is int && data.skippedCount >= 0
+        && data.invalidCount is int && data.invalidCount >= 0
+        && data.status in ['completed', 'partial', 'failed'];
+    }
+
+    match /users/{userId}/budgetImports/{importId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId)
+        && validBudgetImportHistory(request.resource.data, importId);
+      allow update: if false;
       allow delete: if isOwner(userId);
     }
 

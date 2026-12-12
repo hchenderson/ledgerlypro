@@ -8,7 +8,7 @@ import { useTransactionsForYears } from '@/hooks/use-transactions';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
-import { PlusCircle, Target, Trash2, Edit, Star, ChevronLeft, ChevronRight, ArrowUp, ArrowDown, WalletCards, UsersRound } from 'lucide-react';
+import { PlusCircle, Target, Trash2, Edit, Star, ChevronLeft, ChevronRight, ArrowUp, ArrowDown, WalletCards, UsersRound, FileUp } from 'lucide-react';
 import Link from 'next/link';
 import {
   Dialog,
@@ -43,6 +43,7 @@ import { useAuth } from '@/hooks/use-auth';
 import { useComparison } from '@/hooks/use-comparison';
 import { EnvelopePlan } from '@/components/envelopes/envelope-plan';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { ExportBudgetsButton, ImportBudgetsDialog } from '@/components/import-budgets-dialog';
 
 const budgetFormSchema = z.object({
   categoryId: z.string().min(1, 'Please select a category.'),
@@ -389,6 +390,12 @@ function CategoryBudgetsView() {
           <Button asChild variant="outline" className="h-11 w-full sm:h-10 sm:w-auto">
             <Link href="/settings/budget-access"><UsersRound className="mr-2 h-4 w-4" /> Budget Access</Link>
           </Button>
+          <ImportBudgetsDialog isReadOnly={isReadOnly}>
+            <Button variant="outline" disabled={isReadOnly} className="h-11 w-full sm:h-10 sm:w-auto">
+              <FileUp className="mr-2 h-4 w-4" /> Import budgets
+            </Button>
+          </ImportBudgetsDialog>
+          <ExportBudgetsButton isReadOnly={false} />
         <BudgetDialog onSave={handleSaveBudget} isReadOnly={isReadOnly}>
              <Button
                 disabled={isReadOnly}

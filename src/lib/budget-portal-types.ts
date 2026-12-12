@@ -16,6 +16,7 @@ export type BudgetPortalBudgetSummary = {
   id: string;
   name: string;
   period: "monthly" | "yearly";
+  month?: number;
   periodLabel: string;
   budgetedMinor: number;
   spendingMinor: number;

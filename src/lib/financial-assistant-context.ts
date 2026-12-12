@@ -111,7 +111,7 @@ export function buildFinancialAssistantContext({
       const spent = yearlyTransactions
         .filter((transaction) => {
           if (transaction.type !== 'expense') return false;
-          if (budget.period === 'monthly' && ledgerDateToDate(transactionLedgerDate(transaction, reportingTimeZone)).getMonth() !== currentMonth) {
+          if (budget.period === 'monthly' && ledgerDateToDate(transactionLedgerDate(transaction, reportingTimeZone)).getMonth() !== (budget.month === undefined ? currentMonth : budget.month - 1)) {
             return false;
           }
           return transaction.categoryId
@@ -128,6 +128,7 @@ export function buildFinancialAssistantContext({
         amount: budget.amount,
         spent,
         period: budget.period,
+        ...(budget.month === undefined ? {} : { month: budget.month }),
       }];
     })
     .slice(0, 25);

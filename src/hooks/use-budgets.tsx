@@ -15,6 +15,7 @@ import {
   getDoc,
   getDocs,
   query,
+  serverTimestamp,
   setDoc,
   writeBatch,
 } from "firebase/firestore";
@@ -40,6 +41,11 @@ import {
 } from "@/lib/category-tree";
 import { db } from "@/lib/firebase";
 import type { Budget, Transaction } from "@/types";
+import {
+  budgetImportRowsToWrite,
+  type BudgetImportMode,
+  type BudgetImportPlan,
+} from "@/lib/budget-import";
 
 export {
   calculateBudgetDetails,
@@ -57,10 +63,53 @@ export interface BudgetsContextType {
     values: Partial<Omit<Budget, "id">>,
   ) => Promise<void>;
   deleteBudget: (id: string) => Promise<void>;
+  importBudgets: (
+    plan: BudgetImportPlan,
+    filename: string,
+  ) => Promise<BudgetImportResult>;
   toggleFavoriteBudget: (id: string) => Promise<void>;
   getBudgetDetails: (
     params: GetBudgetDetailsParams,
   ) => BudgetDetails[];
+}
+
+export type BudgetImportResult = {
+  importId: string;
+  created: number;
+  updated: number;
+  unchanged: number;
+  skipped: number;
+  invalid: number;
+  totalExistingMinor: number;
+  totalProposedMinor: number;
+  netChangeMinor: number;
+};
+
+export class BudgetImportPersistenceError extends Error {
+  readonly importId: string;
+  readonly created: number;
+  readonly updated: number;
+  readonly acknowledged: number;
+  readonly causeError: unknown;
+
+  constructor(
+    message: string,
+    values: {
+      importId: string;
+      created: number;
+      updated: number;
+      acknowledged: number;
+      causeError: unknown;
+    },
+  ) {
+    super(message);
+    this.name = "BudgetImportPersistenceError";
+    this.importId = values.importId;
+    this.created = values.created;
+    this.updated = values.updated;
+    this.acknowledged = values.acknowledged;
+    this.causeError = values.causeError;
+  }
 }
 
 const BudgetsContext = createContext<BudgetsContextType | null>(null);
@@ -199,6 +248,123 @@ export function BudgetsProvider({
     [collectionRef],
   );
 
+  const importBudgets = useCallback(
+    async (plan: BudgetImportPlan, filename: string): Promise<BudgetImportResult> => {
+      if (!user || !collectionRef) throw new Error("User is not authenticated.");
+      const importId = crypto.randomUUID();
+      const rowsToWrite = budgetImportRowsToWrite(plan);
+      let created = 0;
+      let updated = 0;
+      let acknowledged = 0;
+      const importCorrelationId = importId;
+
+      const historyRef = doc(userCollectionRef(user.uid, "budgetImports"), importId);
+      const historyPayload = (status: "completed" | "partial" | "failed") => ({
+        id: importId,
+        filename: filename.trim().slice(0, 240) || "budget-import.csv",
+        importedAt: serverTimestamp(),
+        mode: plan.mode satisfies BudgetImportMode,
+        ...(plan.rows.find((row) => row.year)?.year === undefined
+          ? {}
+          : { year: plan.rows.find((row) => row.year)?.year }),
+        createdCount: created,
+        updatedCount: updated,
+        unchangedCount: plan.counts.unchanged,
+        skippedCount: plan.counts.skipped,
+        invalidCount: plan.counts.invalid,
+        status,
+      });
+
+      try {
+        for (const [batchIndex, rows] of chunkArray(rowsToWrite, 400).entries()) {
+          const batch = writeBatch(db);
+          for (const row of rows) {
+            if (!row.budget) continue;
+            if (row.status === "new") {
+              const budgetRef = doc(collectionRef);
+              batch.set(budgetRef, {
+                ...row.budget,
+                id: budgetRef.id,
+              });
+            } else if (row.status === "update" && row.existingBudget) {
+              // Merge only the reviewed canonical fields. This preserves legacy
+              // fields and existing favorites while the rules validate the
+              // changed budget values.
+              batch.set(
+                doc(collectionRef, row.existingBudget.id),
+                {
+                  ...row.budget,
+                  id: row.existingBudget.id,
+                },
+                { merge: true },
+              );
+            }
+          }
+          await batch.commit();
+          created += rows.filter((row) => row.status === "new").length;
+          updated += rows.filter((row) => row.status === "update").length;
+          acknowledged += rows.length;
+          console.info("Budget import batch acknowledged", {
+            operation: "budgets.import",
+            stage: "budget-batch",
+            importCorrelationId,
+            batchNumber: batchIndex + 1,
+            batchSize: rows.length,
+            attemptedBudgetCount: rowsToWrite.length,
+            acknowledgedBudgetCount: acknowledged,
+            pathPattern: "users/{uid}/budgets/{budgetId}",
+          });
+        }
+
+        await setDoc(historyRef, historyPayload("completed"));
+      } catch (error) {
+        console.error("Budget import persistence failed", {
+          operation: "budgets.import",
+          stage: "budget-batch",
+          importCorrelationId,
+          attemptedBudgetCount: rowsToWrite.length,
+          acknowledgedBudgetCount: acknowledged,
+          created,
+          updated,
+          pathPattern: "users/{uid}/budgets/{budgetId}",
+          errorCode: typeof error === "object" && error && "code" in error
+            ? String(error.code)
+            : "unknown",
+        });
+        try {
+          await setDoc(historyRef, historyPayload(acknowledged > 0 ? "partial" : "failed"));
+        } catch (historyError) {
+          console.error("Budget import history write failed", {
+            operation: "budgets.import.history",
+            importCorrelationId,
+            errorCode: typeof historyError === "object" && historyError && "code" in historyError
+              ? String(historyError.code)
+              : "unknown",
+          });
+        }
+        throw new BudgetImportPersistenceError(
+          acknowledged > 0
+            ? "The budget import partially completed. Retry the import to safely continue."
+            : "The budget import could not be saved. Check your permissions and connection, then retry.",
+          { importId, created, updated, acknowledged, causeError: error },
+        );
+      }
+
+      return {
+        importId,
+        created,
+        updated,
+        unchanged: plan.counts.unchanged,
+        skipped: plan.counts.skipped,
+        invalid: plan.counts.invalid,
+        totalExistingMinor: plan.totals.existingMinor,
+        totalProposedMinor: plan.totals.proposedMinor,
+        netChangeMinor: plan.totals.netChangeMinor,
+      };
+    },
+    [collectionRef, user],
+  );
+
   const deleteBudget = useCallback(
     async (id: string) => {
       if (!collectionRef) return;
@@ -236,6 +402,7 @@ export function BudgetsProvider({
       addBudget,
       updateBudget,
       deleteBudget,
+      importBudgets,
       toggleFavoriteBudget,
       getBudgetDetails,
     }),
@@ -245,6 +412,7 @@ export function BudgetsProvider({
       deleteBudget,
       error,
       getBudgetDetails,
+      importBudgets,
       loading,
       toggleFavoriteBudget,
       updateBudget,
