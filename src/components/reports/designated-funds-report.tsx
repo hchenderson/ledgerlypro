@@ -5,6 +5,7 @@ import { format } from "date-fns";
 import { Edit3, Landmark, PlusCircle, Trash2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { CategoryMultiSelect } from "@/components/category-selector";
 import {
   Card,
   CardContent,
@@ -22,7 +23,6 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { SearchableMultiSelect } from "@/components/ui/searchable-multi-select";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   Table,
@@ -44,30 +44,12 @@ import {
   computeDesignatedFundResult,
   computeOperatingSummary,
 } from "@/lib/designated-funds";
-import type { Category, DesignatedFund, SubCategory } from "@/types";
+import type { DesignatedFund } from "@/types";
 
 const currency = new Intl.NumberFormat("en-US", {
   style: "currency",
   currency: "USD",
 });
-
-function categoryOptions(
-  categories: Category[],
-  type: "income" | "expense",
-) {
-  const options: { label: string; value: string }[] = [];
-  const walk = (items: (Category | SubCategory)[], parents: string[]) => {
-    for (const item of items) {
-      const path = [...parents, item.name];
-      options.push({ label: path.join(" > "), value: item.id });
-      if (item.subCategories) walk(item.subCategories, path);
-    }
-  };
-  for (const category of categories.filter((item) => item.type === type)) {
-    walk([category], []);
-  }
-  return options;
-}
 
 function FundDialog({
   fund,
@@ -143,8 +125,8 @@ function FundDialog({
         </DialogHeader>
         <div className="grid gap-4 py-2 sm:grid-cols-2">
           <div className="space-y-2 sm:col-span-2"><Label htmlFor="fund-name">Fund name</Label><Input id="fund-name" value={name} onChange={(event) => setName(event.target.value)} placeholder="Missionary Support" /></div>
-          <div className="space-y-2 sm:col-span-2"><Label>Received categories</Label><SearchableMultiSelect options={categoryOptions(categories, "income")} selected={incomeCategoryIds} onChange={setIncomeCategoryIds} placeholder="Select missionary income categories" /><p className="text-xs text-muted-foreground">Split-deposit lines assigned to these categories count as designated money received.</p></div>
-          <div className="space-y-2 sm:col-span-2"><Label>Sent or spent categories</Label><SearchableMultiSelect options={categoryOptions(categories, "expense")} selected={expenseCategoryIds} onChange={setExpenseCategoryIds} placeholder="Select missionary expense categories" /></div>
+          <div className="space-y-2 sm:col-span-2"><Label>Received categories</Label><CategoryMultiSelect categories={categories} type="income" selected={incomeCategoryIds} onChange={setIncomeCategoryIds} placeholder="Select missionary income categories" /><p className="text-xs text-muted-foreground">Split-deposit lines assigned to these categories count as designated money received.</p></div>
+          <div className="space-y-2 sm:col-span-2"><Label>Sent or spent categories</Label><CategoryMultiSelect categories={categories} type="expense" selected={expenseCategoryIds} onChange={setExpenseCategoryIds} placeholder="Select missionary expense categories" /></div>
           <div className="space-y-2"><Label htmlFor="fund-opening">Opening amount held</Label><Input id="fund-opening" type="number" step="0.01" value={openingBalance} onChange={(event) => setOpeningBalance(event.target.value)} /></div>
           <div className="space-y-2"><Label htmlFor="fund-opening-date">Balance as of</Label><Input id="fund-opening-date" type="date" value={openingBalanceDate} onChange={(event) => setOpeningBalanceDate(event.target.value)} /></div>
         </div>

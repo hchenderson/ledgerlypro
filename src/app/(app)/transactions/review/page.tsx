@@ -3,16 +3,15 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import dynamic from "next/dynamic";
-import { Check, CheckCircle2, ChevronsUpDown, Edit3, ListChecks, Loader2, Plus, Sparkles, Trash2 } from "lucide-react";
+import { CheckCircle2, Edit3, ListChecks, Loader2, Plus, Sparkles, Trash2 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
+import { CategorySelector } from "@/components/category-selector";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { useAccounts } from "@/hooks/use-accounts";
@@ -22,7 +21,6 @@ import { useToast } from "@/hooks/use-toast";
 import { useAllTransactions, useTransactionData } from "@/hooks/use-transactions";
 import { useEnvelopes } from "@/hooks/use-envelopes";
 import { isTransactionReviewable } from "@/lib/categorization";
-import { cn } from "@/lib/utils";
 import type { Category, SubCategory, Transaction } from "@/types";
 import { calendarDateToLedgerDate } from "@/lib/ledger-date";
 
@@ -50,68 +48,6 @@ function flattenCategories(categories: Category[]) {
   };
   categories.forEach((category) => walk([category], category.type));
   return result;
-}
-
-interface CategoryPickerProps {
-  disabled?: boolean;
-  emptyMessage?: string;
-  onValueChange: (value: string) => void;
-  options: CategoryOption[];
-  placeholder: string;
-  value: string;
-}
-
-function CategoryPicker({
-  disabled = false,
-  emptyMessage = "No matching categories.",
-  onValueChange,
-  options,
-  placeholder,
-  value,
-}: CategoryPickerProps) {
-  const [open, setOpen] = useState(false);
-  const selectedOption = options.find((option) => option.id === value);
-
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <Button
-          type="button"
-          variant="outline"
-          role="combobox"
-          aria-expanded={open}
-          disabled={disabled}
-          className="h-11 w-full justify-between px-3 font-normal md:h-10"
-        >
-          <span className={cn("truncate", !selectedOption && "text-muted-foreground")}>
-            {selectedOption?.label ?? placeholder}
-          </span>
-          <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0" align="start">
-        <Command>
-          <CommandInput placeholder="Search categories…" />
-          <CommandList>
-            <CommandEmpty>{emptyMessage}</CommandEmpty>
-            {options.map((option) => (
-              <CommandItem
-                key={option.id}
-                value={`${option.label} ${option.id}`}
-                onSelect={() => {
-                  onValueChange(option.id);
-                  setOpen(false);
-                }}
-              >
-                <Check className={cn("mr-2 h-4 w-4", value === option.id ? "opacity-100" : "opacity-0")} />
-                <span className="truncate">{option.label}</span>
-              </CommandItem>
-            ))}
-          </CommandList>
-        </Command>
-      </PopoverContent>
-    </Popover>
-  );
 }
 
 export default function NeedsCategorizationPage() {
@@ -275,10 +211,11 @@ export default function NeedsCategorizationPage() {
             <div className="flex flex-col gap-3 rounded-xl border bg-secondary/30 p-3 sm:flex-row sm:items-end">
               <div className="flex-1 space-y-1.5">
                 <Label>Category for selected transactions</Label>
-                <CategoryPicker
+                <CategorySelector
+                  categories={categories}
                   value={categoryId}
                   onValueChange={setCategoryId}
-                  options={options.filter((option) => !selectedType || option.type === selectedType)}
+                  type={selectedType === "income" || selectedType === "expense" ? selectedType : undefined}
                   disabled={mixedTypes || selected.length === 0 || categoriesLoading || Boolean(categoriesError)}
                   placeholder={
                     mixedTypes
@@ -323,10 +260,11 @@ export default function NeedsCategorizationPage() {
                   {transaction.possibleTransfer ? <Link href="/accounts" className="mt-1 inline-block text-sm font-medium text-primary underline-offset-4 hover:underline">Review transfer matches</Link> : null}
                 </div>
                 <div className="col-span-2 min-w-0 sm:col-span-1">
-                  <CategoryPicker
+                  <CategorySelector
+                    categories={categories}
+                    type={transaction.type === "income" || transaction.type === "expense" ? transaction.type : undefined}
                     value=""
                     onValueChange={(nextCategoryId) => void categorizeOne(transaction.id, transaction.type, nextCategoryId)}
-                    options={options.filter((option) => option.type === transaction.type)}
                     disabled={categoriesLoading || Boolean(categoriesError) || savingTransactionId === transaction.id || transaction.type === "transfer"}
                     placeholder={savingTransactionId === transaction.id ? "Saving…" : categoriesLoading ? "Loading categories…" : "Choose category"}
                   />
@@ -377,10 +315,11 @@ export default function NeedsCategorizationPage() {
             <div className="space-y-1.5"><Label>Transaction type</Label><Select value={ruleType} onValueChange={(value) => { setRuleType(value as "expense" | "income"); setRuleCategoryId(""); }}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="expense">Expense</SelectItem><SelectItem value="income">Income</SelectItem></SelectContent></Select></div>
             <div className="space-y-1.5">
               <Label>Assign category</Label>
-              <CategoryPicker
+              <CategorySelector
+                categories={categories}
                 value={ruleCategoryId}
                 onValueChange={setRuleCategoryId}
-                options={options.filter((option) => option.type === ruleType)}
+                type={ruleType}
                 disabled={categoriesLoading || Boolean(categoriesError)}
                 placeholder={categoriesLoading ? "Loading categories…" : `Search ${ruleType} categories`}
               />

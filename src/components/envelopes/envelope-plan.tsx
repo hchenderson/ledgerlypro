@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 
 import { NewTransferSheet } from "@/components/new-transfer-sheet";
+import { CategoryMultiSelect } from "@/components/category-selector";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -40,7 +41,6 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
-import { SearchableMultiSelect } from "@/components/ui/searchable-multi-select";
 import {
   Select,
   SelectContent,
@@ -70,7 +70,6 @@ import type {
   EnvelopeFundingFrequency,
   EnvelopeRollover,
   EnvelopeType,
-  SubCategory,
   TransferPurpose,
 } from "@/types";
 
@@ -95,23 +94,6 @@ const ENVELOPE_COLORS = [
   "#b45309",
   "#be123c",
 ];
-
-function categoryOptions(categories: Category[]) {
-  const flatten = (
-    items: (Category | SubCategory)[],
-    path: string[] = [],
-  ): { label: string; value: string }[] =>
-    items.flatMap((item) => {
-      const nextPath = [...path, item.name];
-      return [
-        { label: nextPath.join(" › "), value: item.id },
-        ...(item.subCategories
-          ? flatten(item.subCategories, nextPath)
-          : []),
-      ];
-    });
-  return flatten(categories.filter((category) => category.type === "expense"));
-}
 
 function defaultDraft(priority: number): NewEnvelope {
   return {
@@ -368,8 +350,9 @@ function EnvelopeEditor({
           ) : null}
           <div className="space-y-2 sm:col-span-2">
             <Label>Spending categories</Label>
-            <SearchableMultiSelect
-              options={categoryOptions(categories)}
+            <CategoryMultiSelect
+              categories={categories}
+              type="expense"
               selected={draft.categoryIds}
               onChange={(categoryIds) =>
                 setDraft((current) => ({ ...current, categoryIds }))

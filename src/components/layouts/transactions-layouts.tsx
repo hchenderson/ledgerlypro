@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { CategorySelector } from "@/components/category-selector";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -40,13 +41,6 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Pagination } from "@/components/ui/pagination";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import {
   Table,
   TableBody,
@@ -275,19 +269,17 @@ function FilterToolbar(props: TransactionsLayoutsProps & { sticky?: boolean; dis
             className="h-10 pl-9"
           />
         </div>
-        <Select value={props.filters.category} onValueChange={props.onCategoryChange}>
-          <SelectTrigger className="h-10" aria-label="Category filter">
-            <SelectValue placeholder="All categories" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ALL_TRANSACTION_CATEGORIES}>All categories</SelectItem>
-            {props.categoryOptions.map((option) => (
-              <SelectItem key={option.value} value={option.value}>
-                {option.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <CategorySelector
+          categories={props.categories}
+          value={props.filters.category}
+          onValueChange={props.onCategoryChange}
+          includeAll
+          allValue={ALL_TRANSACTION_CATEGORIES}
+          allLabel="All categories"
+          additionalOptions={props.categoryOptions.some((option) => option.value === "__transfer__") ? [{ value: "__transfer__", label: "Transfer" }] : []}
+          className="h-10 min-h-10 py-0"
+          aria-label="Category filter"
+        />
         <Popover>
           <PopoverTrigger asChild>
             <Button
@@ -518,9 +510,6 @@ function DeskInspector(props: TransactionsLayoutsProps) {
   const transaction = props.filteredTransactions.find(
     (item) => item.id === props.activeTransactionId,
   );
-  const options = transaction
-    ? eligibleCategoryOptions(props.categoryOptions, [transaction])
-    : [];
   if (!transaction) {
     return (
       <aside className="hidden border-l pl-5 lg:block">
@@ -541,10 +530,14 @@ function DeskInspector(props: TransactionsLayoutsProps) {
         {transaction.type !== "transfer" && !transaction.allocations?.length ? (
           <div className="space-y-2">
             <label className="text-sm font-medium" htmlFor="desk-inspector-category">Category</label>
-            <Select value={props.inspectorCategoryId} onValueChange={props.onInspectorCategoryChange}>
-              <SelectTrigger id="desk-inspector-category"><SelectValue placeholder="Choose category" /></SelectTrigger>
-              <SelectContent>{options.map((option) => <SelectItem key={option.value} value={option.value}>{option.label.replace(/^(Income|Expense) · /, "")}</SelectItem>)}</SelectContent>
-            </Select>
+            <CategorySelector
+              id="desk-inspector-category"
+              categories={props.categories}
+              type={transaction.type === "income" ? "income" : "expense"}
+              value={props.inspectorCategoryId}
+              onValueChange={props.onInspectorCategoryChange}
+              placeholder="Choose category"
+            />
             <Button className="w-full" disabled={!props.inspectorCategoryId || props.bulkSaving || !canEditTransaction(transaction)} onClick={() => void props.onSaveAndNext()}>
               {props.bulkSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Check className="mr-2 h-4 w-4" />}
               Save and next
@@ -582,10 +575,15 @@ function DeskTransactions(props: TransactionsLayoutsProps) {
       {props.selectedIds.size > 0 ? (
         <div className="flex flex-col gap-3 border-y bg-secondary/25 px-3 py-3 sm:flex-row sm:items-center">
           <p className="shrink-0 text-sm font-medium">{props.selectedIds.size} selected</p>
-          <Select value={props.bulkCategoryId} onValueChange={props.onBulkCategoryChange}>
-            <SelectTrigger className="h-9 min-w-60 bg-card"><SelectValue placeholder={bulkOptions.length ? "Assign category" : "Select one transaction type"} /></SelectTrigger>
-            <SelectContent>{bulkOptions.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent>
-          </Select>
+          <CategorySelector
+            categories={props.categories}
+            type={selectedTransactions[0]?.type === "income" ? "income" : selectedTransactions[0]?.type === "expense" ? "expense" : undefined}
+            value={props.bulkCategoryId}
+            onValueChange={props.onBulkCategoryChange}
+            placeholder={bulkOptions.length ? "Assign category" : "Select one transaction type"}
+            disabled={bulkOptions.length === 0}
+            className="h-9 min-h-9 min-w-60 bg-card py-0"
+          />
           <Button size="sm" disabled={!props.bulkCategoryId || props.bulkSaving || bulkOptions.length === 0} onClick={() => void props.onApplyBulkCategory()}>
             {props.bulkSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <CheckSquare2 className="mr-2 h-4 w-4" />} Apply category
           </Button>

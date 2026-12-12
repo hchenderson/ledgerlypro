@@ -32,7 +32,7 @@ import {
   FormMessage,
 } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { CategorySelector } from '@/components/category-selector';
 import { useToast } from '@/hooks/use-toast';
 import type { Budget, Category, SubCategory } from '@/types';
 import { FeatureGate } from '@/components/feature-gate';
@@ -163,6 +163,10 @@ function BudgetDialog({ budget, onSave, children, isReadOnly }: { budget?: Budge
       
       return flatten(getExpenseCategories(categories));
   }, [categories, budgetsForActiveYear, budget]);
+  const selectableCategoryIds = useMemo(
+    () => new Set(expenseCategories.filter((category) => !category.disabled || category.id === budget?.categoryId).map((category) => category.id)),
+    [budget?.categoryId, expenseCategories],
+  );
 
   return (
     <Dialog open={isOpen} onOpenChange={setIsOpen}>
@@ -182,18 +186,17 @@ function BudgetDialog({ budget, onSave, children, isReadOnly }: { budget?: Budge
               render={({ field }) => (
                 <FormItem>
                   <FormLabel>Category</FormLabel>
-                  <Select onValueChange={field.onChange} defaultValue={field.value} disabled={!!budget || isReadOnly}>
-                    <FormControl>
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select an expense category" />
-                      </SelectTrigger>
-                    </FormControl>
-                    <SelectContent>
-                        {expenseCategories.map(cat => (
-                            <SelectItem key={cat.id} value={cat.id} disabled={cat.disabled && cat.id !== budget?.categoryId}>{cat.name}</SelectItem>
-                        ))}
-                    </SelectContent>
-                  </Select>
+                  <FormControl>
+                    <CategorySelector
+                      categories={categories}
+                      type="expense"
+                      value={field.value}
+                      onValueChange={field.onChange}
+                      selectableIds={selectableCategoryIds}
+                      placeholder="Select an expense category"
+                      disabled={!!budget || isReadOnly}
+                    />
+                  </FormControl>
                   <FormMessage />
                 </FormItem>
               )}
