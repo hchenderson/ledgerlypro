@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   BUDGET_IMPORT_EXAMPLE,
+  budgetImportDocumentId,
   expandMonthlyMatrixRows,
   exportBudgetsCsv,
   parseBudgetRows,
@@ -116,6 +117,12 @@ describe("budget CSV import", () => {
     expect(plan.counts).toMatchObject({ create: 1, update: 1, duplicate: 1 });
     expect(plan.rows[0].status).toBe("update");
     expect(plan.totals.netChangeMinor).toBe(1_250_000 + 10_000);
+  });
+
+  it("uses a stable document ID for retry-safe new allocations", () => {
+    const identity = "electricity|monthly|2027|1";
+    expect(budgetImportDocumentId(identity)).toBe(budgetImportDocumentId(identity));
+    expect(budgetImportDocumentId(identity)).toMatch(/^import-/);
   });
 
   it("exports stable IDs and category paths without spreadsheet formulas", () => {
