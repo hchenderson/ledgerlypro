@@ -32,6 +32,7 @@ import {
 import type { DashboardAnalytics } from "@/lib/dashboard-analytics";
 import type { LedgerlyLayout } from "@/lib/ui-layout";
 import { cn } from "@/lib/utils";
+import { transactionDateToDate } from "@/lib/ledger-date";
 import type { Transaction } from "@/types";
 
 const OverviewChart = dynamic(
@@ -283,7 +284,7 @@ function RecentMovement({
                     {transaction.description}
                   </p>
                   <p className="truncate text-xs text-muted-foreground">
-                    {format(new Date(transaction.date), "MMM d")} · {attentionReason(transaction) ??
+                    {format(transactionDateToDate(transaction), "MMM d")} · {attentionReason(transaction) ??
                       (transaction.allocations?.length
                         ? `Split · ${transaction.allocations.length}`
                         : transaction.category)}
@@ -314,7 +315,7 @@ function RecentMovement({
               {recent.map((transaction) => (
                 <tr key={transaction.id} className="h-9 border-b">
                   <td className="whitespace-nowrap px-2 text-xs text-muted-foreground">
-                    {format(new Date(transaction.date), "MMM d")}
+                    {format(transactionDateToDate(transaction), "MMM d")}
                   </td>
                   <td className="max-w-60 truncate px-2 font-medium">
                     {transaction.description}

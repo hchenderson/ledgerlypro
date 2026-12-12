@@ -1,6 +1,6 @@
 import type { Transaction } from "@/types";
 import { isTransactionFinalized } from "@/lib/categorization";
-import { transactionLedgerDate } from "@/lib/ledger-date";
+import { ledgerDateToDate, transactionLedgerDate } from "@/lib/ledger-date";
 import { moneyMinor } from "@/lib/money";
 
 export type TransferMatchConfidence = "high" | "possible";
@@ -50,7 +50,8 @@ function descriptionsOverlap(left: string, right: string): boolean {
 function dateDifferenceDays(left: string, right: string): number {
   return Math.round(
     Math.abs(
-      new Date(left).getTime() - new Date(right).getTime(),
+      ledgerDateToDate(transactionLedgerDate({ date: left })).getTime() -
+        ledgerDateToDate(transactionLedgerDate({ date: right })).getTime(),
     ) / DAY_IN_MS,
   );
 }
@@ -147,8 +148,7 @@ export function findTransferCandidates(
       return left.dateDifferenceDays - right.dateDifferenceDays;
     }
     return (
-      new Date(right.outgoing.date).getTime() -
-      new Date(left.outgoing.date).getTime()
+      transactionLedgerDate(right.outgoing).localeCompare(transactionLedgerDate(left.outgoing))
     );
   });
 

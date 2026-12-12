@@ -25,6 +25,7 @@ import { Input } from "./ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 import { RadioGroup, RadioGroupItem } from "./ui/radio-group";
 import { useAccounts } from "@/hooks/use-accounts";
+import { transactionDateToDate, transactionLedgerDate } from "@/lib/ledger-date";
 import {
   expandTransactionsForReporting,
   sourceTransactionId,
@@ -117,7 +118,7 @@ export function ExportTransactionsDialog({
 
 
     return transactions.filter(t => {
-      const transactionDate = new Date(t.date);
+      const transactionDate = transactionDateToDate(t);
       const inDateRange = dateRange?.from && dateRange?.to ? 
         (transactionDate >= dateRange.from && transactionDate <= dateRange.to) : true;
       
@@ -149,7 +150,7 @@ export function ExportTransactionsDialog({
       const exportData = expandTransactionsForReporting(filteredTransactions).map(transaction => ({
         "Source Transaction ID": sourceTransactionId(transaction),
         "Allocation ID": transaction.allocationId ?? "",
-        Date: transaction.date ? format(new Date(transaction.date), "yyyy-MM-dd") : '',
+        Date: transaction.date ? transactionLedgerDate(transaction) : '',
         Description: transaction.description || '',
         Account: getAccountName(transaction.accountId),
         Category: transaction.category || '',

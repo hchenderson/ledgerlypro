@@ -47,8 +47,8 @@ as a verified fact.
   (the PR #15 merge), revision `studio-build-2026-12-06-002`.
 - The redundant same-commit rollout completed successfully and is receiving
   100% of traffic.
-- Active Firestore ruleset: `37d49876-e638-481e-851a-5e5163cdedae`, released
-  2026-12-06. Its transaction and legacy-settings rules match the repository
+- Active Firestore ruleset: `0ed0cf55-2934-4b10-822a-73098cd6bef4`, released
+  2026-12-10. Its transaction and legacy-settings rules match the repository
   `firestore.rules`.
 - The production custom domain and App Hosting origin returned the same
   App Hosting cache tag. The browser bundle selected the managed Firebase web

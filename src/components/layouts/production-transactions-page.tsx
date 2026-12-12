@@ -14,7 +14,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { useToast } from "@/hooks/use-toast";
 import { isTransactionReviewable } from "@/lib/categorization";
 import { findCategoryWithPathById } from "@/lib/category-tree";
-import { calendarDateToLedgerDate } from "@/lib/ledger-date";
+import { calendarDateToLedgerDate, transactionLedgerDate } from "@/lib/ledger-date";
 import {
   ALL_TRANSACTION_CATEGORIES,
   TRANSFER_TRANSACTION_CATEGORY,
@@ -100,12 +100,12 @@ export function ProductionTransactionsPage() {
     }
     transactions = filterTransactionsByCategory(transactions, categoryFilter, categories);
     if (dateRange?.from) {
-      transactions = transactions.filter((transaction) => new Date(transaction.date) >= dateRange.from!);
+      const from = calendarDateToLedgerDate(dateRange.from);
+      transactions = transactions.filter((transaction) => transactionLedgerDate(transaction) >= from);
     }
     if (dateRange?.to) {
-      const end = new Date(dateRange.to);
-      end.setHours(23, 59, 59, 999);
-      transactions = transactions.filter((transaction) => new Date(transaction.date) <= end);
+      const to = calendarDateToLedgerDate(dateRange.to);
+      transactions = transactions.filter((transaction) => transactionLedgerDate(transaction) <= to);
     }
     const minimum = minAmount ? Number.parseFloat(minAmount) : -Infinity;
     const maximum = maxAmount ? Number.parseFloat(maxAmount) : Infinity;

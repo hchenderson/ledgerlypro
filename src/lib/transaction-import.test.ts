@@ -134,11 +134,13 @@ describe('validateTransactionImport', () => {
       ...Array.from({ length: 43 }, () => 53571),
       26,
     ];
+    const dateAtOffset = (month: number, offset: number) =>
+      new Date(Date.UTC(2026, month, 1 + offset)).toISOString().slice(0, 10);
     const transactions = [
       ...debitMinor.map((amountMinor, index) => ({
         ...validImport,
-        date: `2026-08-${String(index + 1).padStart(2, '0')}`,
-        ledgerDate: `2026-08-${String(index + 1).padStart(2, '0')}`,
+        date: dateAtOffset(7, index),
+        ledgerDate: dateAtOffset(7, index),
         description: `Synthetic debit ${index + 1}`,
         amount: amountMinor / 100,
         amountMinor,
@@ -146,8 +148,8 @@ describe('validateTransactionImport', () => {
       })),
       ...creditMinor.map((amountMinor, index) => ({
         ...validImport,
-        date: `2026-09-${String(index + 1).padStart(2, '0')}`,
-        ledgerDate: `2026-09-${String(index + 1).padStart(2, '0')}`,
+        date: dateAtOffset(8, index),
+        ledgerDate: dateAtOffset(8, index),
         description: `Synthetic credit ${index + 1}`,
         amount: amountMinor / 100,
         amountMinor,

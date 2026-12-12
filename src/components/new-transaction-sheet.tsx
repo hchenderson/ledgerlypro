@@ -62,7 +62,7 @@ import {
   allocationDifference,
   allocationsAreComplete,
 } from "@/lib/transaction-allocations"
-import { ledgerDateToDate } from "@/lib/ledger-date"
+import { transactionDateToDate } from "@/lib/ledger-date"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -253,9 +253,7 @@ export function NewTransactionSheet({
     if (isOpen) {
       if (transaction) {
         const transactionDate = transaction.date
-          ? /^\d{4}-\d{2}-\d{2}$/.test(transaction.date)
-            ? ledgerDateToDate(transaction.date)
-            : new Date(transaction.date)
+          ? transactionDateToDate({ date: transaction.date, ledgerDate: transaction.ledgerDate })
           : new Date();
         form.reset({
           ...transaction,

@@ -30,7 +30,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { calendarDateToLedgerDate } from "@/lib/ledger-date";
+import { calendarDateToLedgerDate, transactionDateToDate } from "@/lib/ledger-date";
 import {
   Sheet,
   SheetContent,
@@ -145,7 +145,7 @@ export function NewTransferSheet({
       amount:
         initialValues?.amount ?? ("" as unknown as number),
       date: initialValues?.date
-        ? new Date(initialValues.date)
+        ? transactionDateToDate({ date: initialValues.date })
         : new Date(),
       description: initialValues?.description ?? "",
       purpose: initialValues?.purpose ?? "ordinary",

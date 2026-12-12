@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { calculateAccountBalance, transactionBalanceDelta } from "./accounts";
 import { analyzeData001Dataset, analyzeData001Migration, migrationBatches } from "./data001-migration";
-import { dateInTimeZone, toLedgerDate } from "./ledger-date";
+import { dateInTimeZone, ledgerDateToDate, parseCalendarDate, toLedgerDate } from "./ledger-date";
 import { canonicalMoneyFields, moneyMinor, parseMoneyToMinor } from "./money";
 import { buildRefundLink, refundableAmount } from "./refunds";
 import { canonicalizeTransactionMoney, expandTransactionAllocations } from "./transaction-allocations";
@@ -65,6 +65,25 @@ describe("DATA-001 money and date conventions", () => {
     expect(dateInTimeZone(new Date("2026-01-01T02:00:00.000Z"), "America/New_York")).toBe("2025-12-31");
     expect(dateInTimeZone(new Date("2026-01-01T02:00:00.000Z"), "Asia/Tokyo")).toBe("2026-01-01");
   });
+
+  it.each([
+    ["2026-10-29", "2026-10-29"],
+    ["2026/10/29", "2026-10-29"],
+    ["10/29/2026", "2026-10-29"],
+    ["10-29-2026", "2026-10-29"],
+    ["October 29, 2026", "2026-10-29"],
+    ["29 October 2026", "2026-10-29"],
+  ])("parses supported CSV calendar date %s without time-zone conversion", (input, expected) => {
+    expect(parseCalendarDate(input)).toBe(expected);
+    expect(ledgerDateToDate(expected).getFullYear()).toBe(2026);
+    expect(ledgerDateToDate(expected).getMonth()).toBe(9);
+    expect(ledgerDateToDate(expected).getDate()).toBe(29);
+  });
+
+  it.each(["2026-02-29", "02/30/2026", "2026-13-01", "1.005"]) (
+    "rejects invalid calendar date %s",
+    (input) => expect(() => parseCalendarDate(input)).toThrow(),
+  );
 
   it("reconciles transfer cents without affecting financial income or expense", () => {
     const outgoing = transaction({ id: "out", amount: 12.34, amountMinor: 1234, type: "transfer", transferDirection: "out" });

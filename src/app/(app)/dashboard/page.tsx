@@ -34,6 +34,7 @@ import { ViewSwitcher } from "@/components/view-switcher";
 import { DashboardLayouts } from "@/components/layouts/dashboard-layouts";
 import { useForwardForecast } from "@/hooks/use-forward-forecast";
 import { isTransactionFinalized } from "@/lib/categorization";
+import { transactionDateToDate } from "@/lib/ledger-date";
 
 function DashboardSkeleton() {
   return (
@@ -212,7 +213,7 @@ export default function DashboardPage() {
 
   const lastUpdatedDate = useMemo(() => {
     const latestFinalized = transactions.find(isTransactionFinalized);
-    return latestFinalized ? new Date(latestFinalized.date) : null;
+    return latestFinalized ? transactionDateToDate(latestFinalized) : null;
   }, [transactions]);
   
   const isLoading =
