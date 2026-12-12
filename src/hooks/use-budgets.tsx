@@ -28,6 +28,7 @@ import {
 } from "@/hooks/use-firestore-user-collection";
 import { chunkArray } from "@/lib/batching";
 import { canonicalMoneyFields } from "@/lib/money";
+import { ledgerDateToDate, transactionLedgerDate } from "@/lib/ledger-date";
 import {
   calculateBudgetDetails,
   type BudgetDetails,
@@ -131,14 +132,13 @@ export function BudgetsProvider({
           )
           .sort(
             (first, second) =>
-              new Date(first.date).getTime() -
-              new Date(second.date).getTime(),
+              transactionLedgerDate(first).localeCompare(transactionLedgerDate(second)),
           );
         return {
           id: budget.id,
           year:
             budgetTransactions.length > 0
-              ? getYear(new Date(budgetTransactions[0].date))
+              ? getYear(ledgerDateToDate(transactionLedgerDate(budgetTransactions[0])))
               : firstYear,
         };
       });

@@ -10,6 +10,7 @@ import { Star } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { transactionAmount } from '@/lib/financial-summary';
 import { expandTransactionsForReporting } from '@/lib/transaction-allocations';
+import { transactionDateToDate } from '@/lib/ledger-date';
 
 interface FavoriteCategoriesProps {
     categories: Category[];
@@ -32,8 +33,8 @@ export function FavoriteCategories({ categories, transactions }: FavoriteCategor
             const total = expandTransactionsForReporting(transactions)
                 .filter(t => 
                     allCategoryNames.includes(t.category) &&
-                    new Date(t.date).getMonth() === currentMonth &&
-                    new Date(t.date).getFullYear() === currentYear &&
+                    transactionDateToDate(t).getMonth() === currentMonth &&
+                    transactionDateToDate(t).getFullYear() === currentYear &&
                     t.type === cat.type
                 )
                 .reduce((sum, t) => sum + transactionAmount(t), 0);

@@ -77,6 +77,7 @@ import {
   findTransferCandidates,
   type TransferCandidate,
 } from "@/lib/transfer-matching";
+import { transactionDateToDate } from "@/lib/ledger-date";
 import type {
   Account,
   AccountRole,
@@ -707,10 +708,7 @@ export default function AccountsPage() {
                       {destinationName}
                     </p>
                     <p className="mt-1 truncate text-xs text-muted-foreground">
-                      {format(
-                        new Date(candidate.outgoing.date),
-                        "MMM d, yyyy",
-                      )}
+                      {format(transactionDateToDate(candidate.outgoing), "MMM d, yyyy")}
                       {" · "}
                       {candidate.outgoing.description}
                       {" / "}

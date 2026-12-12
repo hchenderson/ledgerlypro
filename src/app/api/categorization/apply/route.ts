@@ -7,6 +7,7 @@ import { envelopeEventForTransaction } from "@/lib/envelopes";
 import { rebuildServerAggregates } from "@/lib/plaid-sync";
 import { plaidRouteError } from "@/lib/plaid-route";
 import { requireUid } from "@/lib/requireUid";
+import { transactionLedgerDate } from "@/lib/ledger-date";
 import type { CategorizationRule, Transaction } from "@/types";
 
 export const runtime = "nodejs";
@@ -54,7 +55,7 @@ export async function POST(request: Request) {
         const eventRef = user.collection("envelopeEvents").doc(`transaction-${transaction.id}`);
         if (event) batch.set(eventRef, event, { merge: true });
         else batch.delete(eventRef);
-        const year = new Date(transaction.date).getFullYear();
+        const year = Number(transactionLedgerDate(transaction).slice(0, 4));
         if (Number.isFinite(year)) affectedYears.add(year);
       });
       await batch.commit();

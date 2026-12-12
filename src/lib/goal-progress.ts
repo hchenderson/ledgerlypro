@@ -11,6 +11,7 @@ import type {
 import { financialTransactionAmount } from "@/lib/financial-summary";
 import { isFinancialTransaction } from "@/lib/accounts";
 import { expandTransactionsForReporting } from "@/lib/transaction-allocations";
+import { transactionDateToDate } from "@/lib/ledger-date";
 
 export function buildProcessedGoals(
   goals: Goal[],
@@ -77,7 +78,7 @@ export function buildProcessedGoals(
     const contributions = reportingTransactions.filter((transaction) => {
       if (!isFinancialTransaction(transaction)) return false;
       if (transaction.type !== "expense") return false;
-      if (new Date(transaction.date) < contributionStartDate) return false;
+      if (transactionDateToDate(transaction) < contributionStartDate) return false;
 
       const matchesById =
         transaction.categoryId &&

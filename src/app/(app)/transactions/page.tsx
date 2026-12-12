@@ -44,7 +44,7 @@ import {
   canEditTransaction,
   historicalTransactionYear,
 } from "@/lib/transaction-edit-policy";
-import { calendarDateToLedgerDate } from "@/lib/ledger-date";
+import { calendarDateToLedgerDate, transactionDateToDate, transactionLedgerDate } from "@/lib/ledger-date";
 
 const NewTransactionSheet = dynamic(
   () =>
@@ -130,12 +130,12 @@ export function LegacyTransactionsPage() {
     );
 
     if (dateRange?.from) {
-      transactions = transactions.filter(t => new Date(t.date) >= dateRange.from!);
+      const from = calendarDateToLedgerDate(dateRange.from);
+      transactions = transactions.filter(t => transactionLedgerDate(t) >= from);
     }
     if (dateRange?.to) {
-       const toDate = new Date(dateRange.to);
-       toDate.setHours(23, 59, 59, 999);
-      transactions = transactions.filter(t => new Date(t.date) <= toDate);
+      const to = calendarDateToLedgerDate(dateRange.to);
+      transactions = transactions.filter(t => transactionLedgerDate(t) <= to);
     }
 
     const min = minAmount ? parseFloat(minAmount) : -Infinity;
@@ -251,7 +251,7 @@ export function LegacyTransactionsPage() {
   }, []);
 
   const formatDate = useCallback((dateString: string) => {
-    return format(new Date(dateString), "MMMM d, yyyy");
+    return format(transactionDateToDate({ date: dateString }), "MMMM d, yyyy");
   }, []);
   
   const isFiltering = descriptionFilter || categoryFilter !== ALL_TRANSACTION_CATEGORIES || dateRange || minAmount || maxAmount;

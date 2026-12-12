@@ -1032,7 +1032,7 @@ export function TransactionDataProvider({
       });
       await batch.commit();
 
-      const year = new Date(transfer.date).getFullYear();
+      const year = Number(transactionLedgerDate({ date: transfer.date }).slice(0, 4));
       if (Number.isFinite(year) && year !== activeYear) {
         await rebuildYears([year]);
       }
@@ -1190,7 +1190,7 @@ export function TransactionDataProvider({
 
       await rebuildYears(
         [outgoing.date, incoming.date]
-          .map((date) => new Date(date).getFullYear())
+          .map((date) => Number(transactionLedgerDate({ date }).slice(0, 4)))
           .filter(Number.isFinite),
       );
     },
@@ -1311,7 +1311,7 @@ export function TransactionDataProvider({
         values.date,
       ]
         .filter((value): value is string => Boolean(value))
-        .map((value) => new Date(value).getFullYear())
+        .map((value) => Number(transactionLedgerDate({ date: value }).slice(0, 4)))
         .filter(Number.isFinite);
       const nonActiveYears = years.filter((year) => year !== activeYear);
       if (nonActiveYears.length > 0) await rebuildYears(nonActiveYears);
@@ -1365,7 +1365,7 @@ export function TransactionDataProvider({
         await batch.commit();
       }
       const nonActiveYears = affectedDates
-        .map((date) => new Date(date).getFullYear())
+        .map((date) => Number(transactionLedgerDate({ date }).slice(0, 4)))
         .filter(
           (year) =>
             Number.isFinite(year) && year !== activeYear,

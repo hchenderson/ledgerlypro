@@ -26,6 +26,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { startOfYear } from "date-fns";
 import { transactionBalanceDelta } from "@/lib/accounts";
 import { useAccounts } from "@/hooks/use-accounts";
+import { transactionDateToDate } from "@/lib/ledger-date";
 
 interface EOYReportProps {
   allTransactions: Transaction[];
@@ -164,7 +165,7 @@ export const EOYReport: React.FC<EOYReportProps> = ({
   const openingBalanceForReportYear = useMemo(() => {
     const reportStart = startOfYear(new Date(year, 0, 1)).getTime();
     return allTransactions.reduce((balance, transaction) => {
-      const transactionTime = new Date(transaction.date).getTime();
+      const transactionTime = transactionDateToDate(transaction).getTime();
       if (
         Number.isNaN(transactionTime) ||
         transactionTime >= reportStart
@@ -313,9 +314,7 @@ export const EOYReport: React.FC<EOYReportProps> = ({
 
   const possibleYears = useMemo(() => {
     if (!allTransactions.length) return [year];
-    const years = allTransactions.map((t) =>
-      new Date(t.date).getFullYear()
-    );
+    const years = allTransactions.map((t) => transactionDateToDate(t).getFullYear());
     const unique = Array.from(new Set(years));
     unique.sort((a, b) => a - b);
     return unique;

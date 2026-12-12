@@ -79,6 +79,7 @@ import {
   type AccountLedgerEntry,
 } from "@/lib/accounts";
 import { cn } from "@/lib/utils";
+import { calendarDateToLedgerDate, transactionDateToDate, transactionLedgerDate } from "@/lib/ledger-date";
 import type {
   Account,
   AccountReconciliation,
@@ -199,14 +200,11 @@ function ReconciliationDialog({
     if (!statementDate || !validBalance) return;
     setSaving(true);
     try {
-      const statementCutoff = new Date(
-        `${statementDate}T23:59:59.999`,
-      ).getTime();
       const transactionCount = transactions.filter(
         (transaction) =>
           (transaction.accountId === account.id ||
             (!transaction.accountId && account.isDefault)) &&
-          new Date(transaction.date).getTime() <= statementCutoff,
+          transactionLedgerDate(transaction) <= statementDate,
       ).length;
       await onSave({
         accountId: account.id,
@@ -496,7 +494,7 @@ function LedgerCard({
                 </div>
                 <div className="mt-3 flex justify-between border-t pt-3 text-xs text-muted-foreground">
                   <span>
-                    {format(new Date(transaction.date), "MMM d, yyyy")}
+                    {format(transactionDateToDate(transaction), "MMM d, yyyy")}
                   </span>
                   <span className="tabular-nums">
                     Balance{" "}
@@ -537,7 +535,7 @@ function LedgerCard({
                     <TableRow key={transaction.id}>
                       <TableCell className="whitespace-nowrap">
                         {format(
-                          new Date(transaction.date),
+                          transactionDateToDate(transaction),
                           "MMM d, yyyy",
                         )}
                       </TableCell>
@@ -650,10 +648,10 @@ export default function AccountDetailPage() {
   const periodLedger = useMemo(
     () =>
       accountLedger.filter(({ transaction }) => {
-        const time = new Date(transaction.date).getTime();
+        const date = transactionLedgerDate(transaction);
         return (
-          time >= period.start.getTime() &&
-          time <= period.end.getTime()
+          date >= calendarDateToLedgerDate(period.start) &&
+          date <= calendarDateToLedgerDate(period.end)
         );
       }),
     [accountLedger, period],

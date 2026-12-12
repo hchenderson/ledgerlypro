@@ -78,7 +78,7 @@ export function calculateBudgetDetails(
       );
 
     return budgetTransactions.length > 0
-      ? getYear(new Date(budgetTransactions[0].date))
+      ? getYear(ledgerDateToDate(transactionLedgerDate(budgetTransactions[0])))
       : null;
   };
 

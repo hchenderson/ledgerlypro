@@ -1,5 +1,5 @@
 import type { Transaction } from '@/types';
-import { transactionLedgerDate } from '@/lib/ledger-date';
+import { assertLedgerDate, transactionLedgerDate } from '@/lib/ledger-date';
 import { MAX_MONEY_MINOR, moneyMinor, parseMoneyToMinor } from '@/lib/money';
 
 export type TransactionImportValidationIssue = {
@@ -52,11 +52,17 @@ export function validateTransactionImport(
   if (transaction.description.length > 500) {
     return { field: "description", message: "Description must be 500 characters or fewer." };
   }
-  if (!transaction.date || transaction.date.length < 10 || transaction.date.length > 64) {
-    return { field: "date", message: "Date must be a valid calendar date." };
+  try {
+    assertLedgerDate(transaction.date);
+  } catch {
+    return { field: "date", message: "Date must be a valid YYYY-MM-DD calendar date." };
   }
-  if (transaction.ledgerDate && !/^\d{4}-\d{2}-\d{2}$/.test(transaction.ledgerDate)) {
-    return { field: "ledgerDate", message: "Ledger date must use YYYY-MM-DD format." };
+  if (transaction.ledgerDate) {
+    try {
+      assertLedgerDate(transaction.ledgerDate);
+    } catch {
+      return { field: "ledgerDate", message: "Ledger date must use a valid YYYY-MM-DD date." };
+    }
   }
   if (transaction.ledgerDate && transaction.ledgerDate !== transaction.date) {
     return { field: "ledgerDate", message: "Ledger date must match the transaction date." };

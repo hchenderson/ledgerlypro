@@ -5,11 +5,16 @@ import { limit, onSnapshot, orderBy, query } from "firebase/firestore";
 
 import { useAuth } from "@/hooks/use-auth";
 import { userCollectionRef } from "@/hooks/use-firestore-user-collection";
+import { transactionLedgerDate } from "@/lib/ledger-date";
 
 function transactionYear(value: unknown): number | null {
   if (typeof value !== "string") return null;
-  const year = new Date(value).getFullYear();
-  return Number.isInteger(year) ? year : null;
+  try {
+    const year = Number(transactionLedgerDate({ date: value }).slice(0, 4));
+    return Number.isInteger(year) ? year : null;
+  } catch {
+    return null;
+  }
 }
 
 export function useAvailableTransactionYears() {

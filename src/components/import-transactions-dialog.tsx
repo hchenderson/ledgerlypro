@@ -36,7 +36,7 @@ import {
   TransactionImportPersistenceError,
   type TransactionImportSummary,
 } from "@/lib/transaction-import";
-import { calendarDateToLedgerDate } from "@/lib/ledger-date";
+import { ledgerDateToDate, parseCalendarDate } from "@/lib/ledger-date";
 import { minorToMajor, parseMoneyToMinor } from "@/lib/money";
 import { findCategoryByIdRecursive } from "@/lib/category-tree";
 import { CategorySelector } from "@/components/category-selector";
@@ -303,8 +303,10 @@ export function ImportTransactionsDialog({
               return null;
             }
 
-            const date = new Date(dateStr);
-            if (isNaN(date.getTime())) {
+            let ledgerDate: string;
+            try {
+              ledgerDate = parseCalendarDate(dateStr);
+            } catch {
               return null;
             }
             
@@ -316,8 +318,8 @@ export function ImportTransactionsDialog({
             const transaction = {
               amount: amountVal,
               amountMinor,
-              date: calendarDateToLedgerDate(date),
-              ledgerDate: calendarDateToLedgerDate(date),
+              date: ledgerDate,
+              ledgerDate,
               description: descriptionStr.trim(),
               type: type,
               category: finalCategory.name,
@@ -586,7 +588,7 @@ export function ImportTransactionsDialog({
                   <TableBody>
                     {processedTransactions.slice(0, 100).map((item, index) => (
                       <TableRow key={index}>
-                        <TableCell>{new Date(item.transaction.date).toLocaleDateString()}</TableCell>
+                        <TableCell>{ledgerDateToDate(item.transaction.date).toLocaleDateString()}</TableCell>
                         <TableCell>{item.transaction.description}</TableCell>
                          <TableCell>
                          <CategorySelector

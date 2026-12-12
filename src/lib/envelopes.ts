@@ -13,7 +13,12 @@ import type {
   TransferPurpose,
 } from "@/types";
 import { canonicalMoneyFields, minorToMajor, moneyMinor, signedMoneyMinor } from "@/lib/money";
-import { ledgerDateToDate, transactionLedgerDate } from "@/lib/ledger-date";
+import {
+  calendarDateToLedgerDate,
+  ledgerDateToDate,
+  toLedgerDate,
+  transactionLedgerDate,
+} from "@/lib/ledger-date";
 
 export interface EnvelopeSummary {
   envelope: Envelope;
@@ -59,12 +64,16 @@ function isWithinPeriod(
   event: EnvelopeEvent,
   options: EnvelopeSummaryOptions,
 ) {
-  const time = new Date(event.date).getTime();
-  if (!Number.isFinite(time)) return false;
-  if (options.from && time < startOfDay(options.from).getTime()) {
+  let eventDate: string;
+  try {
+    eventDate = toLedgerDate(event.date);
+  } catch {
     return false;
   }
-  if (options.to && time > endOfDay(options.to).getTime()) {
+  if (options.from && eventDate < calendarDateToLedgerDate(startOfDay(options.from))) {
+    return false;
+  }
+  if (options.to && eventDate > calendarDateToLedgerDate(endOfDay(options.to))) {
     return false;
   }
   return true;
@@ -99,19 +108,19 @@ export function calculateEnvelopeSummary(
     .filter((event) => event.envelopeId === envelope.id)
     .sort(
       (left, right) =>
-        new Date(left.date).getTime() - new Date(right.date).getTime() ||
+        toLedgerDate(left.date).localeCompare(toLedgerDate(right.date)) ||
         left.id.localeCompare(right.id),
     );
   const periodEvents = envelopeEvents.filter((event) =>
     isWithinPeriod(event, options),
   );
   const availabilityCutoff = options.to
-    ? endOfDay(options.to).getTime()
-    : Number.POSITIVE_INFINITY;
+    ? calendarDateToLedgerDate(endOfDay(options.to))
+    : null;
   const availabilityEvents = options.to
     ? envelopeEvents.filter(
         (event) =>
-          new Date(event.date).getTime() <= availabilityCutoff,
+        availabilityCutoff === null || toLedgerDate(event.date) <= availabilityCutoff,
       )
     : envelopeEvents;
   const available = cents(

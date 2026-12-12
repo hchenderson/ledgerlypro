@@ -64,6 +64,7 @@ import {
   type TransferInput,
 } from "@/lib/accounts";
 import { calculateUnassignedCash } from "@/lib/envelopes";
+import { transactionDateToDate } from "@/lib/ledger-date";
 import type {
   Category,
   Envelope,
@@ -597,7 +598,7 @@ export function EnvelopePlan({ categories }: { categories: Category[] }) {
     () =>
       transactions.filter(
         (transaction) =>
-          new Date(transaction.date).getTime() <= monthEnd.getTime(),
+          transactionDateToDate(transaction).getTime() <= monthEnd.getTime(),
       ),
     // monthEnd is represented by stable activeYear/current-month primitives.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -657,7 +658,7 @@ export function EnvelopePlan({ categories }: { categories: Category[] }) {
     (transaction) =>
       transaction.type === "income" &&
       transaction.accountId === primaryAccountId &&
-      new Date(transaction.date).getTime() >= monthStart.getTime(),
+      transactionDateToDate(transaction).getTime() >= monthStart.getTime(),
   );
   const recommendedFunding = (summary: (typeof summaries)[number]) => {
     const envelope = summary.envelope;

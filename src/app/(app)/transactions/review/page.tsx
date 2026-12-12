@@ -22,7 +22,7 @@ import { useAllTransactions, useTransactionData } from "@/hooks/use-transactions
 import { useEnvelopes } from "@/hooks/use-envelopes";
 import { isTransactionReviewable } from "@/lib/categorization";
 import type { Category, SubCategory, Transaction } from "@/types";
-import { calendarDateToLedgerDate } from "@/lib/ledger-date";
+import { calendarDateToLedgerDate, transactionDateToDate } from "@/lib/ledger-date";
 
 const NewTransactionSheet = dynamic(
   () => import("@/components/new-transaction-sheet").then((module) => module.NewTransactionSheet),
@@ -256,7 +256,7 @@ export default function NeedsCategorizationPage() {
                 <Checkbox id={`review-${transaction.id}`} className="mt-1" checked={selected.includes(transaction.id)} onCheckedChange={(checked) => setSelected((current) => checked ? [...new Set([...current, transaction.id])] : current.filter((id) => id !== transaction.id))} />
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2"><Label htmlFor={`review-${transaction.id}`} className="cursor-pointer truncate font-medium">{transaction.description}</Label>{transaction.postingStatus === "pending" ? <Badge variant="outline">Pending</Badge> : null}{transaction.possibleTransfer ? <Badge variant="secondary">Possible transfer</Badge> : null}</div>
-                  <p className="mt-1 text-sm text-muted-foreground">{new Date(transaction.date).toLocaleDateString()} · {getAccountName(transaction.accountId)}{transaction.providerCategoryPrimary ? ` · ${transaction.providerCategoryPrimary.replaceAll("_", " ").toLowerCase()}` : ""}</p>
+                  <p className="mt-1 text-sm text-muted-foreground">{transactionDateToDate(transaction).toLocaleDateString()} · {getAccountName(transaction.accountId)}{transaction.providerCategoryPrimary ? ` · ${transaction.providerCategoryPrimary.replaceAll("_", " ").toLowerCase()}` : ""}</p>
                   {transaction.possibleTransfer ? <Link href="/accounts" className="mt-1 inline-block text-sm font-medium text-primary underline-offset-4 hover:underline">Review transfer matches</Link> : null}
                 </div>
                 <div className="col-span-2 min-w-0 sm:col-span-1">

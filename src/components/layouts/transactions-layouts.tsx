@@ -3,6 +3,7 @@
 import { Fragment, useMemo } from "react";
 import Link from "next/link";
 import { format } from "date-fns";
+import { transactionDateToDate, transactionLedgerDate } from "@/lib/ledger-date";
 import type { DateRange } from "react-day-picker";
 import {
   AlertCircle,
@@ -391,7 +392,7 @@ function MobileTransactionRows(props: TransactionsLayoutsProps & { attentionFirs
     : props.paginatedTransactions;
   const groups = source.reduce<Array<{ date: string; rows: Transaction[] }>>(
     (result, transaction) => {
-      const date = format(new Date(transaction.date), "EEEE, MMMM d");
+      const date = format(transactionDateToDate(transaction), "EEEE, MMMM d");
       const current = result.at(-1);
       if (current?.date === date) current.rows.push(transaction);
       else result.push({ date, rows: [transaction] });
@@ -483,7 +484,7 @@ function ClarifiedTransactions(props: TransactionsLayoutsProps) {
                 className={cn("h-14", canEditTransaction(transaction) && "cursor-pointer")}
                 onClick={() => props.onEdit(transaction)}
               >
-                <TableCell className="whitespace-nowrap text-xs text-muted-foreground">{format(new Date(transaction.date), "MMM d, yyyy")}</TableCell>
+                <TableCell className="whitespace-nowrap text-xs text-muted-foreground">{format(transactionDateToDate(transaction), "MMM d, yyyy")}</TableCell>
                 <TableCell className="max-w-60 truncate font-medium">{transaction.description}</TableCell>
                 <TableCell><TransactionBadges transaction={transaction} /></TableCell>
                 <TableCell className="max-w-40 truncate text-muted-foreground">{getAccountName(transaction.accountId)}</TableCell>
@@ -547,7 +548,7 @@ function DeskInspector(props: TransactionsLayoutsProps) {
           <Alert><AlertCircle className="h-4 w-4" /><AlertTitle>{transaction.type === "transfer" ? "Linked transfer" : "Split transaction"}</AlertTitle><AlertDescription>Use the full editor to change this transaction safely.</AlertDescription></Alert>
         )}
         <dl className="divide-y text-sm">
-          <div className="flex justify-between gap-3 py-2"><dt className="text-muted-foreground">Date</dt><dd>{format(new Date(transaction.date), "MMM d, yyyy")}</dd></div>
+          <div className="flex justify-between gap-3 py-2"><dt className="text-muted-foreground">Date</dt><dd>{format(transactionDateToDate(transaction), "MMM d, yyyy")}</dd></div>
           <div className="flex justify-between gap-3 py-2"><dt className="text-muted-foreground">Account</dt><dd className="text-right">{getAccountName(transaction.accountId)}</dd></div>
           <div className="flex justify-between gap-3 py-2"><dt className="text-muted-foreground">Category</dt><dd className="text-right">{categoryLabel(transaction)}</dd></div>
           {transaction.envelopeId ? <div className="flex justify-between gap-3 py-2"><dt className="text-muted-foreground">Envelope</dt><dd className="text-right">{getEnvelopeName(transaction.envelopeId)}</dd></div> : null}
@@ -618,7 +619,7 @@ function DeskTransactions(props: TransactionsLayoutsProps) {
                     }}
                   >
                     <TableCell className="px-2" onClick={(event) => event.stopPropagation()}><Checkbox aria-label={`Select ${transaction.description}`} disabled={!selectable} checked={props.selectedIds.has(transaction.id)} onCheckedChange={(checked) => props.onToggleSelected(transaction.id, Boolean(checked))} /></TableCell>
-                    <TableCell className="whitespace-nowrap px-2 text-muted-foreground">{format(new Date(transaction.date), "MMM d")}</TableCell>
+                    <TableCell className="whitespace-nowrap px-2 text-muted-foreground">{format(transactionDateToDate(transaction), "MMM d")}</TableCell>
                     <TableCell className="max-w-40 truncate px-2 font-medium">{transaction.description}</TableCell>
                     <TableCell className="max-w-36 truncate px-2"><span className={cn(attentionLabel(transaction) && "font-medium text-amber-700")}>{attentionLabel(transaction) ?? categoryLabel(transaction)}</span></TableCell>
                     <TableCell className="max-w-28 truncate px-2 text-muted-foreground">{getAccountName(transaction.accountId)}</TableCell>
@@ -641,7 +642,7 @@ function FinancialBriefTransactions(props: TransactionsLayoutsProps) {
   const groups = useMemo(() => {
     const result = new Map<string, Transaction[]>();
     for (const transaction of props.paginatedTransactions) {
-      const key = format(new Date(transaction.date), "yyyy-MM-dd");
+      const key = transactionLedgerDate(transaction);
       result.set(key, [...(result.get(key) ?? []), transaction]);
     }
     return [...result.entries()];

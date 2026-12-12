@@ -40,6 +40,7 @@ import { useAccounts } from "@/hooks/use-accounts";
 import { useAuth } from "@/hooks/use-auth";
 import { useEnvelopes } from "@/hooks/use-envelopes";
 import { useToast } from "@/hooks/use-toast";
+import { ledgerDateToDate, toLedgerDate, transactionDateToDate, transactionLedgerDate } from "@/lib/ledger-date";
 import {
   useAllTransactions,
   useTransactionData,
@@ -113,8 +114,7 @@ export default function EnvelopeDetailPage() {
         .filter((event) => event.envelopeId === params.envelopeId)
         .sort(
           (left, right) =>
-            new Date(right.date).getTime() -
-              new Date(left.date).getTime() ||
+            toLedgerDate(right.date).localeCompare(toLedgerDate(left.date)) ||
             right.id.localeCompare(left.id),
         ),
     [events, params.envelopeId],
@@ -129,8 +129,7 @@ export default function EnvelopeDetailPage() {
         )
         .sort(
           (left, right) =>
-            new Date(right.date).getTime() -
-            new Date(left.date).getTime(),
+            transactionLedgerDate(right).localeCompare(transactionLedgerDate(left)),
         ),
     [params.envelopeId, transactions],
   );
@@ -263,7 +262,7 @@ export default function EnvelopeDetailPage() {
           <CardContent className="space-y-2">
             {envelopeEvents.length === 0 ? <p className="py-8 text-center text-muted-foreground">No envelope activity yet.</p> : envelopeEvents.slice(0, 30).map((event) => (
               <div key={event.id} className="flex items-start justify-between gap-3 rounded-lg border p-3">
-                <div className="min-w-0"><p className="font-medium">{eventLabels[event.type]}</p><p className="truncate text-xs text-muted-foreground">{new Date(event.date).toLocaleDateString()} · {event.note || "Envelope activity"}</p></div>
+                <div className="min-w-0"><p className="font-medium">{eventLabels[event.type]}</p><p className="truncate text-xs text-muted-foreground">{ledgerDateToDate(toLedgerDate(event.date)).toLocaleDateString()} · {event.note || "Envelope activity"}</p></div>
                 <p className="shrink-0 font-medium tabular-nums">{eventSign(event)}{currency.format(Math.abs(event.amount))}</p>
               </div>
             ))}
@@ -274,7 +273,7 @@ export default function EnvelopeDetailPage() {
           <CardContent className="space-y-2">
             {assignedTransactions.length === 0 ? <p className="py-8 text-center text-muted-foreground">No expenses have been assigned yet.</p> : assignedTransactions.slice(0, 30).map((transaction) => (
               <div key={transaction.id} className="flex items-start justify-between gap-3 rounded-lg border p-3">
-                <div className="min-w-0"><p className="truncate font-medium">{transaction.description}</p><p className="text-xs text-muted-foreground">{new Date(transaction.date).toLocaleDateString()} · {transaction.category}</p></div>
+                <div className="min-w-0"><p className="truncate font-medium">{transaction.description}</p><p className="text-xs text-muted-foreground">{transactionDateToDate(transaction).toLocaleDateString()} · {transaction.category}</p></div>
                 <p className="shrink-0 font-medium tabular-nums text-destructive">−{currency.format(Math.abs(transaction.amount))}</p>
               </div>
             ))}
