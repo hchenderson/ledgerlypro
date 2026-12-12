@@ -42,6 +42,7 @@ import {
 import { db } from "@/lib/firebase";
 import type { Budget, Transaction } from "@/types";
 import {
+  budgetImportDocumentId,
   budgetImportRowsToWrite,
   type BudgetImportMode,
   type BudgetImportPlan,
@@ -281,7 +282,10 @@ export function BudgetsProvider({
           for (const row of rows) {
             if (!row.budget) continue;
             if (row.status === "new") {
-              const budgetRef = doc(collectionRef);
+              const budgetRef = doc(
+                collectionRef,
+                budgetImportDocumentId(row.identityKey ?? crypto.randomUUID()),
+              );
               batch.set(budgetRef, {
                 ...row.budget,
                 id: budgetRef.id,

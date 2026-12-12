@@ -304,6 +304,12 @@ export function budgetIdentityKey(input: Pick<Budget, "categoryId" | "period" | 
   return [input.categoryId, input.period, input.year, input.month ?? "recurring"].join("|");
 }
 
+/** Stable IDs make a retry idempotent even if the first batch acknowledged
+ * before the live budget listener refreshed the review plan. */
+export function budgetImportDocumentId(identityKey: string): string {
+  return `import-${encodeURIComponent(identityKey)}`.slice(0, 1490);
+}
+
 function rowBudget(row: BudgetImportRow, existing?: Budget): Omit<Budget, "id"> | undefined {
   if (!row.categoryId || row.amountMinor === undefined || !row.period || !row.year) return undefined;
   return {
