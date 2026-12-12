@@ -15,6 +15,7 @@ import {
   getDocs,
   onSnapshot,
   query,
+  Timestamp,
   setDoc,
   updateDoc,
   writeBatch,
@@ -460,6 +461,19 @@ describe("collection-specific contracts", () => {
     await assertFails(setDoc(doc(alice, `users/${ALICE}/budgets/bad`), {
       id: "bad", categoryId: "groceries", amount: -1, period: "monthly", year: 2026,
     }));
+    await assertSucceeds(setDoc(doc(alice, `users/${ALICE}/budgets/january`), {
+      id: "january", categoryId: "groceries", amount: 0, amountMinor: 0,
+      currency: "USD", period: "monthly", month: 1, year: 2027,
+    }));
+    await assertFails(setDoc(doc(alice, `users/${ALICE}/budgets/month-13`), {
+      id: "month-13", categoryId: "groceries", amount: 100, amountMinor: 10000,
+      currency: "USD", period: "monthly", month: 13, year: 2027,
+    }));
+    await assertSucceeds(setDoc(doc(alice, `users/${ALICE}/budgetImports/import-1`), {
+      id: "import-1", filename: "synthetic-budgets.csv", importedAt: Timestamp.now(),
+      mode: "create-and-update", year: 2027, createdCount: 2, updatedCount: 1,
+      unchangedCount: 0, skippedCount: 0, invalidCount: 0, status: "completed",
+    }));
     await assertSucceeds(setDoc(doc(alice, `users/${ALICE}/goals/goal`), {
       id: "goal", name: "Reserve", targetAmount: 1000, savedAmount: 100,
     }));
@@ -491,6 +505,27 @@ describe("collection-specific contracts", () => {
       doc(alice, `users/${ALICE}/settings/main`),
       { uiMode: "mutated" },
       { merge: true },
+    ));
+  });
+
+  it("allows canonical budget updates while preserving legacy budget fields", async () => {
+    await seed(`users/${ALICE}/budgets/legacy`, {
+      id: "legacy",
+      categoryId: "groceries",
+      amount: 100,
+      period: "yearly",
+      year: 2026,
+      legacyLabel: "pre-organization budget",
+      legacyOwner: "synthetic",
+    });
+    const alice = environment.authenticatedContext(ALICE).firestore();
+    await assertSucceeds(updateDoc(
+      doc(alice, `users/${ALICE}/budgets/legacy`),
+      { amount: 125, amountMinor: 12500, currency: "USD" },
+    ));
+    await assertFails(updateDoc(
+      doc(alice, `users/${ALICE}/budgets/legacy`),
+      { legacyOwner: "changed" },
     ));
   });
 

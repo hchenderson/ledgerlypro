@@ -123,7 +123,8 @@ export function calculateBudgetDetails(
         if (!categoryMatches) return false;
 
         if (budget.period === "monthly") {
-          return transactionDate.getMonth() === currentDate.getMonth();
+          return transactionDate.getMonth() ===
+            (budget.month === undefined ? currentDate.getMonth() : budget.month - 1);
         }
         return budget.period === "yearly";
       })
@@ -159,7 +160,8 @@ export function calculateBudgetDetails(
       const comparisonBudget = comparisonBudgets.find(
         (candidate) =>
           candidate.categoryId === budget.categoryId &&
-          candidate.period === budget.period,
+          candidate.period === budget.period &&
+          candidate.month === budget.month,
       );
       if (comparisonBudget) {
         const comparisonDate = new Date(

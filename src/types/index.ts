@@ -329,6 +329,9 @@ export type Budget = {
   currency?: "USD";
   period: "monthly" | "yearly";
   year: number;
+  /** A month-specific allocation from a monthly budget matrix (1-12).
+   * Omitted means the allocation recurs in every month. */
+  month?: number;
   isFavorite?: boolean;
 };
 

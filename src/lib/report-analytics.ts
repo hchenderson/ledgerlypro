@@ -46,6 +46,7 @@ import {
   expandTransactionsForReporting,
   sourceTransactionId,
 } from "@/lib/transaction-allocations";
+import { ledgerDateToDate, transactionLedgerDate } from "@/lib/ledger-date";
 
 export type ReportComparisonMode =
   | "none"
@@ -626,6 +627,10 @@ function proratedBudgetAmount(budget: Budget, range: FinancialDateRange) {
       to: endOfMonth(cursor),
     });
     if (monthOverlap) {
+      if (budget.month !== undefined && cursor.getMonth() + 1 !== budget.month) {
+        cursor = startOfMonth(addDays(endOfMonth(cursor), 1));
+        continue;
+      }
       amount +=
         budget.amount *
         ((differenceInCalendarDays(monthOverlap.to, monthOverlap.from) + 1) /
@@ -714,13 +719,16 @@ export function computeReportBudgets(
   let unbudgetedActual = 0;
   for (const transaction of expenseTransactions) {
     const matchingBudget = applicableBudgets
-      .filter((budget) =>
-        transaction.categoryId
+      .filter((budget) => {
+        const transactionDate = ledgerDateToDate(transactionLedgerDate(transaction));
+        if (budget.budget.period === "monthly" && budget.budget.month !== undefined
+          && transactionDate.getMonth() + 1 !== budget.budget.month) return false;
+        return transaction.categoryId
           ? budget.subtreeIds.has(transaction.categoryId)
           : budget.subtreeNames.has(
               normalizeCategoryName(transaction.category).toLocaleLowerCase(),
-            ),
-      )
+            );
+      })
       .sort((a, b) => b.categoryDepth - a.categoryDepth)[0];
     const amount = financialTransactionAmount(transaction);
     if (!matchingBudget) {
