@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Calendar as CalendarIcon, Filter } from 'lucide-react';
 import { Calendar } from '@/components/ui/calendar';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { SearchableMultiSelect } from '@/components/ui/searchable-multi-select';
+import { CategoryMultiSelect } from '@/components/category-selector';
 import { cn } from '@/lib/utils';
 import { format } from 'date-fns';
 import type { DateRange } from 'react-day-picker';
@@ -94,7 +94,7 @@ export function GlobalFilters({
                 {showCategoryFilter && categoryOptions && selectedCategories && onSelectedCategoriesChange && (
                     <div className="space-y-2">
                         <Label className="text-sm">Categories</Label>
-                        <SearchableMultiSelect
+                        <CategoryMultiSelect
                             options={categoryOptions}
                             selected={selectedCategories}
                             onChange={onSelectedCategoriesChange}

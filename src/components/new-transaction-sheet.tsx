@@ -1,7 +1,7 @@
 
 "use client"
 
-import { useState, useEffect, useMemo } from "react"
+import { useState, useEffect } from "react"
 import { z } from "zod"
 import { useForm, useWatch } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
@@ -9,6 +9,7 @@ import { format, isValid, parse } from "date-fns"
 import { Calendar as CalendarIcon, PlusCircle, Split, Trash2 } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { CategorySelector } from "@/components/category-selector"
 import { Button } from "@/components/ui/button"
 import { Calendar } from "@/components/ui/calendar"
 import {
@@ -162,20 +163,6 @@ const AddCategoryDialog = ({
         setParent('');
     }
     
-     const flattenCategoriesForSelect = (categories: Category[] | SubCategory[], path: string[] = []) => {
-        let options: { label: string; value: string; }[] = [];
-        categories.forEach(cat => {
-            const currentPath = [...path, cat.id];
-            options.push({ label: cat.name, value: currentPath.join(':') });
-            if (cat.subCategories) {
-                options = [...options, ...flattenCategoriesForSelect(cat.subCategories, currentPath)];
-            }
-        });
-        return options;
-    };
-    
-    const availableParents = flattenCategoriesForSelect(mainCategories);
-
     return (
         <Dialog open={isOpen} onOpenChange={setIsOpen}>
             <DialogTrigger asChild>
@@ -196,18 +183,14 @@ const AddCategoryDialog = ({
                     </div>
                     <div className="space-y-2">
                         <Label>Parent Category (Optional)</Label>
-                        <Select onValueChange={setParent} value={parent}>
-                            <SelectTrigger>
-                                <SelectValue placeholder={`Select a parent ${type} category`} />
-                            </SelectTrigger>
-                            <SelectContent>
-                                {availableParents.map(opt => (
-                                    <SelectItem key={opt.value} value={opt.value}>
-                                        {opt.label}
-                                    </SelectItem>
-                                ))}
-                            </SelectContent>
-                        </Select>
+                        <CategorySelector
+                          categories={mainCategories}
+                          type={type}
+                          value={parent}
+                          onValueChange={setParent}
+                          valueForCategory={(option) => option.pathIds.join(":")}
+                          placeholder={`Select a parent ${type} category`}
+                        />
                     </div>
                 </div>
                 <DialogFooter>
@@ -435,33 +418,6 @@ export function NewTransactionSheet({
     ? "Update the details of your transaction." 
     : "Add a new income or expense record. Click save when you're done.";
   const buttonText = isEditing ? "Save Changes" : "Create Transaction";
-
-  const availableCategories = useMemo(() => {
-    const typeToFilter = transactionType || 'expense';
-    const filtered = categories.filter(c => c.type === typeToFilter);
-
-    const getCategoryOptions = (cats: (Category | SubCategory)[], indent = 0): { label: string; value: string; disabled: boolean, indent: number }[] => {
-      let options: { label: string; value: string; disabled: boolean, indent: number }[] = [];
-      
-      cats.forEach(cat => {
-        const hasSubCategories = cat.subCategories && cat.subCategories.length > 0;
-        
-        options.push({
-          label: cat.name,
-          value: cat.id,
-          disabled: false, // All categories are selectable
-          indent,
-        });
-        
-        if (hasSubCategories) {
-          options = options.concat(getCategoryOptions(cat.subCategories!, indent + 1));
-        }
-      });
-      return options;
-    };
-    
-    return getCategoryOptions(filtered);
-  }, [categories, transactionType]);
 
   const splitDifference = allocationDifference(
     Number(transactionAmountValue) || 0,
@@ -726,10 +682,13 @@ export function NewTransactionSheet({
                   <div key={allocation.id} className="grid grid-cols-1 items-end gap-2 sm:grid-cols-[1fr_8rem_auto]">
                     <div className="space-y-1.5">
                       <Label>Category {index + 1}</Label>
-                      <Select value={allocation.categoryId} onValueChange={(value) => setAllocations((current) => current.map((item) => item.id === allocation.id ? { ...item, categoryId: value } : item))}>
-                        <SelectTrigger><SelectValue placeholder="Choose category" /></SelectTrigger>
-                        <SelectContent>{availableCategories.map((option) => <SelectItem key={option.value} value={option.value} style={{ paddingLeft: `${option.indent * 1.5 + 1}rem` }}>{option.label}</SelectItem>)}</SelectContent>
-                      </Select>
+                      <CategorySelector
+                        categories={categories}
+                        type={transactionType || "expense"}
+                        value={allocation.categoryId}
+                        onValueChange={(value) => setAllocations((current) => current.map((item) => item.id === allocation.id ? { ...item, categoryId: value } : item))}
+                        placeholder="Choose category"
+                      />
                     </div>
                     <div className="space-y-1.5">
                       <Label>Amount</Label>
@@ -765,27 +724,16 @@ export function NewTransactionSheet({
               render={({ field }) => (
                 <FormItem className={prioritizeCategory ? "-order-1 rounded-lg border border-primary/25 bg-secondary/20 p-3" : undefined}>
                   <FormLabel>Category</FormLabel>
-                  <Select onValueChange={field.onChange} defaultValue={field.value} value={field.value}>
-                    <FormControl>
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select a category" />
-                      </SelectTrigger>
-                    </FormControl>
-                    <SelectContent>
-                      {availableCategories.map((option) => (
-                        <SelectItem 
-                          key={option.value} 
-                          value={option.value} 
-                          disabled={option.disabled}
-                          style={{ paddingLeft: `${option.indent * 1.5 + 1}rem`}}
-                          className={cn(option.disabled && "font-bold text-muted-foreground")}
-                        >
-                          {option.label}
-                        </SelectItem>
-                      ))}
-                      <AddCategoryDialog onCategoryAdded={handleCategoryAdded} type={transactionType || 'expense'} categories={categories}/>
-                    </SelectContent>
-                  </Select>
+                  <FormControl>
+                    <CategorySelector
+                      categories={categories}
+                      type={transactionType || "expense"}
+                      value={field.value}
+                      onValueChange={field.onChange}
+                      placeholder="Select a category"
+                    />
+                  </FormControl>
+                  <AddCategoryDialog onCategoryAdded={handleCategoryAdded} type={transactionType || "expense"} categories={categories}/>
                   <FormMessage />
                 </FormItem>
               )}

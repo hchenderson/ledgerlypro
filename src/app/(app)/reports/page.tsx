@@ -83,7 +83,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { SearchableMultiSelect } from '@/components/ui/searchable-multi-select';
+import { CategoryMultiSelect } from '@/components/category-selector';
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
 import { Calendar } from '@/components/ui/calendar';
 import { Calendar as CalendarIcon } from 'lucide-react';
@@ -665,7 +665,7 @@ function LegacyReportView({ period }: { period: 'monthly' | 'yearly' }) {
             </div>
              <div className="p-4 border rounded-md">
                  <Label className="text-sm mb-2 block">Filter Categories</Label>
-                 <SearchableMultiSelect
+                 <CategoryMultiSelect
                     options={getCategoryOptions('income')}
                     selected={selectedIncomeCategories}
                     onChange={setSelectedIncomeCategories}
@@ -701,7 +701,7 @@ function LegacyReportView({ period }: { period: 'monthly' | 'yearly' }) {
             </div>
             <div className="p-4 border rounded-md">
                 <Label className="text-sm mb-2 block">Filter Categories</Label>
-                <SearchableMultiSelect
+                <CategoryMultiSelect
                     options={getCategoryOptions('expense')}
                     selected={selectedExpenseCategories}
                     onChange={setSelectedExpenseCategories}

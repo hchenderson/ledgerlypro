@@ -35,6 +35,7 @@ import { DateRange } from 'react-day-picker';
 import { format } from 'date-fns';
 import { cn } from '@/lib/utils';
 import { SearchableMultiSelect } from '@/components/ui/searchable-multi-select';
+import { CategoryMultiSelect } from '@/components/category-selector';
 import { normalizeMerchant } from '@/forecast/merchant-normalize';
 import { useIsMobile } from '@/hooks/use-mobile';
 import {
@@ -511,7 +512,7 @@ export default function SettingsPage() {
                         <div className="grid gap-5 md:grid-cols-2">
                             <div className="space-y-2">
                                 <Label>Only include categories</Label>
-                                <SearchableMultiSelect
+                                <CategoryMultiSelect
                                     options={dashboardCategoryOptions}
                                     selected={dashboardIncludedCategories}
                                     onChange={(selected) => {
@@ -525,7 +526,7 @@ export default function SettingsPage() {
                             </div>
                             <div className="space-y-2">
                                 <Label>Exclude categories</Label>
-                                <SearchableMultiSelect
+                                <CategoryMultiSelect
                                     options={dashboardCategoryOptions}
                                     selected={dashboardExcludedCategories}
                                     onChange={(selected) => {
@@ -567,7 +568,7 @@ export default function SettingsPage() {
                     <CardContent className="space-y-6 px-4 pb-4 sm:px-6 sm:pb-6">
                         <div className="space-y-2">
                             <Label>Exclude Categories</Label>
-                            <SearchableMultiSelect
+                            <CategoryMultiSelect
                                 options={categoryOptions}
                                 selected={excludedCategories}
                                 onChange={handleExcludedCategoriesChange}

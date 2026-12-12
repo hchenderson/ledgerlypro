@@ -52,7 +52,7 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
-import { SearchableMultiSelect } from "@/components/ui/searchable-multi-select";
+import { CategoryMultiSelect } from "@/components/category-selector";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuth } from "@/hooks/use-auth";
 import { useComparison } from "@/hooks/use-comparison";
@@ -594,7 +594,7 @@ export default function ComparePage() {
           )}
           <div className="space-y-2 sm:col-span-2 xl:col-span-5">
             <Label>Only include categories</Label>
-            <SearchableMultiSelect
+            <CategoryMultiSelect
               options={categoryOptions}
               selected={includedCategoryKeys}
               onChange={(next) => {
@@ -613,7 +613,7 @@ export default function ComparePage() {
           </div>
           <div className="space-y-2 sm:col-span-2 xl:col-span-5">
             <Label>Exclude categories</Label>
-            <SearchableMultiSelect
+            <CategoryMultiSelect
               options={categoryOptions}
               selected={excludedCategoryKeys}
               onChange={(next) => {

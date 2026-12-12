@@ -35,7 +35,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useToast } from '@/hooks/use-toast';
-import type { Goal, Category, SubCategory, ProcessedGoal } from '@/types';
+import type { Goal, ProcessedGoal } from '@/types';
 import { FeatureGate } from '@/components/feature-gate';
 import { cn } from '@/lib/utils';
 import { format } from 'date-fns';
@@ -53,6 +53,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { CategorySelector } from '@/components/category-selector';
 import { Badge } from "@/components/ui/badge";
 import { useAuth } from '@/hooks/use-auth';
 import { useEnvelopes } from '@/hooks/use-envelopes';
@@ -88,20 +89,6 @@ function GoalDialog({ goal, onSave, children, isReadOnly }: { goal?: Goal, onSav
     }
   });
   
-  const expenseCategories = useMemo(() => {
-    const flatten = (cats: (Category | SubCategory)[], prefix = ''): { id: string; name: string }[] => {
-      return cats.reduce<{ id: string; name: string }[]>((acc, cat) => {
-        const fullName = prefix ? `${prefix} > ${cat.name}` : cat.name;
-        acc.push({ id: cat.id, name: fullName });
-        if (cat.subCategories) {
-          acc.push(...flatten(cat.subCategories, fullName));
-        }
-        return acc;
-      }, []);
-    };
-    return flatten(categories.filter(c => c.type === 'expense'));
-  }, [categories]);
-
   useEffect(() => {
     if (isOpen) {
       form.reset(goal ? {
@@ -191,28 +178,20 @@ function GoalDialog({ goal, onSave, children, isReadOnly }: { goal?: Goal, onSav
               render={({ field }) => (
                 <FormItem>
                   <FormLabel>Link to Expense Category (Optional)</FormLabel>
-                   <Select
-                    onValueChange={(value) => {
-                      field.onChange(value);
-                      if (value !== "none") {
-                        form.setValue("linkedEnvelopeId", "none");
-                      }
-                    }}
-                    value={field.value}
-                    disabled={isReadOnly}
-                   >
-                    <FormControl>
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select a category to track..." />
-                      </SelectTrigger>
-                    </FormControl>
-                    <SelectContent>
-                        <SelectItem value="none">None</SelectItem>
-                        {expenseCategories.map(cat => (
-                            <SelectItem key={cat.id} value={cat.id}>{cat.name}</SelectItem>
-                        ))}
-                    </SelectContent>
-                  </Select>
+                  <FormControl>
+                    <CategorySelector
+                      categories={categories}
+                      type="expense"
+                      value={field.value}
+                      onValueChange={(value) => {
+                        field.onChange(value);
+                        if (value !== "none") form.setValue("linkedEnvelopeId", "none");
+                      }}
+                      additionalOptions={[{ value: "none", label: "None" }]}
+                      placeholder="Select a category to track..."
+                      disabled={isReadOnly}
+                    />
+                  </FormControl>
                   <FormMessage />
                 </FormItem>
               )}

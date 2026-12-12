@@ -19,7 +19,7 @@ import { useCategories } from "@/hooks/use-categories";
 import { useTransactionData } from "@/hooks/use-transactions";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { CategorySelector } from "@/components/category-selector";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { DateRange } from "react-day-picker";
 import { cn } from "@/lib/utils";
@@ -292,17 +292,16 @@ export function LegacyTransactionsPage() {
             className="lg:col-span-1"
           />
           
-          <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-            <SelectTrigger className="lg:col-span-1">
-              <SelectValue placeholder="Filter by category" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ALL_TRANSACTION_CATEGORIES}>All Categories</SelectItem>
-              {allCategoryOptions.map(cat => (
-                <SelectItem key={cat.value} value={cat.value}>{cat.label}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <CategorySelector
+            categories={categories}
+            value={categoryFilter}
+            onValueChange={setCategoryFilter}
+            includeAll
+            allValue={ALL_TRANSACTION_CATEGORIES}
+            allLabel="All Categories"
+            additionalOptions={allCategoryOptions.some((option) => option.value === TRANSFER_TRANSACTION_CATEGORY) ? [{ value: TRANSFER_TRANSACTION_CATEGORY, label: "Transfer" }] : []}
+            placeholder="Filter by category"
+          />
           
           <Popover>
             <PopoverTrigger asChild>

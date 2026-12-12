@@ -32,6 +32,7 @@ import {
 } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { CategorySelector } from '@/components/category-selector';
 import { useToast } from '@/hooks/use-toast';
 import type { RecurringTransaction, Category, SubCategory } from '@/types';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -132,10 +133,6 @@ function RecurringForm({ transaction, onSave, categories, closeDialog, isReadOnl
 
   const type = form.watch('type');
   
-  const availableCategories = useMemo(() => {
-    return flattenCategoryOptions(categories.filter(c => c.type === type));
-  }, [categories, type]);
-
   return (
     <Form {...form}>
       <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
@@ -199,19 +196,20 @@ function RecurringForm({ transaction, onSave, categories, closeDialog, isReadOnl
         )} />
         <FormField control={form.control} name="categoryId" render={({ field }) => (
           <FormItem><FormLabel>Category</FormLabel>
-            <Select
-              onValueChange={(categoryId) => {
-                field.onChange(categoryId);
-                form.setValue(
-                  'category',
-                  availableCategories.find((category) => category.id === categoryId)?.name ?? ''
-                );
-              }}
-              defaultValue={field.value}
-              disabled={isReadOnly}
-            ><FormControl><SelectTrigger><SelectValue placeholder="Select a category" /></SelectTrigger></FormControl>
-              <SelectContent>{availableCategories.map(category => (<SelectItem key={category.id} value={category.id}>{category.name}</SelectItem>))}</SelectContent>
-            </Select><FormMessage /></FormItem>
+            <FormControl>
+              <CategorySelector
+                categories={categories}
+                type={type}
+                value={field.value}
+                onValueChange={(categoryId) => {
+                  field.onChange(categoryId);
+                  const selected = categories.flatMap((category) => [category, ...(category.subCategories ?? [])]).find((category) => category.id === categoryId);
+                  form.setValue('category', selected?.name ?? '');
+                }}
+                disabled={isReadOnly}
+                placeholder="Select a category"
+              />
+            </FormControl><FormMessage /></FormItem>
         )} />
         {type === 'expense' && budgetingMode !== 'tracking' && activeEnvelopes.length > 0 ? (
           <FormField control={form.control} name="envelopeId" render={({ field }) => (

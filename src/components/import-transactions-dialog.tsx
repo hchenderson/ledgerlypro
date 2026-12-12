@@ -38,6 +38,8 @@ import {
 } from "@/lib/transaction-import";
 import { calendarDateToLedgerDate } from "@/lib/ledger-date";
 import { minorToMajor, parseMoneyToMinor } from "@/lib/money";
+import { findCategoryByIdRecursive } from "@/lib/category-tree";
+import { CategorySelector } from "@/components/category-selector";
 
 type ImportStep = "upload" | "mapping" | "review";
 
@@ -399,41 +401,18 @@ export function ImportTransactionsDialog({
     }
   }
 
-  const handleCategoryChange = (index: number, newCategory: string) => {
+  const handleCategoryChange = (index: number, newCategoryId: string) => {
     setProcessedTransactions(current => {
       const newTransactions = [...current];
       const transaction = newTransactions[index].transaction;
       if (transaction.type === "transfer") return current;
-      transaction.category = newCategory;
-      transaction.categoryId = findCategoryByName(
-        categories,
-        newCategory,
-        transaction.type
-      )?.id;
+      const selected = findCategoryByIdRecursive(newCategoryId, categories);
+      if (!selected) return current;
+      transaction.category = selected.name;
+      transaction.categoryId = selected.id;
       return newTransactions;
     })
   }
-  
-  const availableCategories = useMemo(() => {
-    const incomeCats = new Set<string>();
-    const expenseCats = new Set<string>();
-    const processCats = (cats: (Category | SubCategory)[], type: 'income' | 'expense') => {
-        cats.forEach(c => {
-            const targetSet = (c as Category).type === 'income' || type === 'income' ? incomeCats : expenseCats;
-            if(c.name) targetSet.add(c.name);
-            if (c.subCategories) {
-                processCats(c.subCategories, (c as Category).type || type);
-            }
-        });
-    };
-    processCats(categories.filter(c => c.type === 'income'), 'income');
-    processCats(categories.filter(c => c.type === 'expense'), 'expense');
-
-    return { 
-        income: Array.from(incomeCats).filter(Boolean), 
-        expense: Array.from(expenseCats).filter(Boolean) 
-    };
-  }, [categories]);
 
   const renderContent = () => {
     switch (step) {
@@ -610,19 +589,14 @@ export function ImportTransactionsDialog({
                         <TableCell>{new Date(item.transaction.date).toLocaleDateString()}</TableCell>
                         <TableCell>{item.transaction.description}</TableCell>
                          <TableCell>
-                           <Select 
-                              value={item.transaction.category} 
-                              onValueChange={(value) => handleCategoryChange(index, value)}
-                            >
-                                <SelectTrigger className="w-[180px] h-8">
-                                    <SelectValue placeholder="Select category" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    {(item.transaction.type === 'income' ? availableCategories.income : availableCategories.expense).map(cat => (
-                                        <SelectItem key={cat} value={cat}>{cat}</SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
+                         <CategorySelector
+                           categories={categories}
+                           type={item.transaction.type === "income" ? "income" : "expense"}
+                           value={item.transaction.categoryId ?? ""}
+                           onValueChange={(value) => handleCategoryChange(index, value)}
+                           placeholder="Select category"
+                           className="min-h-8 w-[min(22rem,60vw)] py-1"
+                         />
                          </TableCell>
                         <TableCell>
                           <Badge variant={item.transaction.type === 'income' ? 'default' : 'secondary'} className={cn(item.transaction.type === 'income' ? 'bg-emerald-500/10 text-emerald-700' : 'bg-red-500/10 text-red-700', 'border-none')}>
