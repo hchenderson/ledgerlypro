@@ -796,23 +796,29 @@ export function computeReportBudgets(
     });
   }
   rows.sort((a, b) => b.percentUsed - a.percentUsed);
-  const hierarchicalBudgetMinor = (isFullCalendarYear || isSingleCalendarMonth)
-    ? calculateHierarchicalBudgetRollup({
-      budgets: applicableBudgets.map(({ budget }) => budget),
-      categories,
-      year: range.from.getFullYear(),
-      basis: isFullCalendarYear ? "yearly" : "monthly",
-      month: range.from.getMonth() + 1,
-    }).consolidatedAllocationMinor
-    : null;
-  const budget = hierarchicalBudgetMinor === null
-    ? rows.reduce((sum, row) => sum + row.budget, 0)
-    : isFullCalendarYear
-      ? minorToMajor(hierarchicalBudgetMinor)
-      : minorToMajor(Math.round(
-        hierarchicalBudgetMinor *
-        ((differenceInCalendarDays(range.to, range.from) + 1) / getDaysInMonth(range.from)),
-      ));
+  const hierarchyBudgetCategories = new Set(applicableBudgets.map(({ budget }) => budget.categoryId));
+  const hierarchyBudgets = budgets.filter((budget) => hierarchyBudgetCategories.has(budget.categoryId));
+  let hierarchicalBudgetMinor = 0;
+  let monthCursor = startOfMonth(range.from);
+  while (!isAfter(monthCursor, range.to)) {
+    const monthStart = max([startOfMonth(monthCursor), startOfDay(range.from)]);
+    const monthEnd = min([endOfMonth(monthCursor), endOfDay(range.to)]);
+    if (!isAfter(monthStart, monthEnd)) {
+      const monthlyRollup = calculateHierarchicalBudgetRollup({
+        budgets: hierarchyBudgets,
+        categories,
+        year: monthCursor.getFullYear(),
+        basis: "monthly",
+        month: monthCursor.getMonth() + 1,
+      });
+      const daysInRange = differenceInCalendarDays(monthEnd, monthStart) + 1;
+      hierarchicalBudgetMinor += Math.round(
+        monthlyRollup.consolidatedAllocationMinor * (daysInRange / getDaysInMonth(monthCursor)),
+      );
+    }
+    monthCursor = startOfMonth(addDays(endOfMonth(monthCursor), 1));
+  }
+  const budget = minorToMajor(hierarchicalBudgetMinor);
   const actual = expenseTransactions.reduce(
     (sum, transaction) => sum + financialTransactionAmount(transaction),
     0,
