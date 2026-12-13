@@ -47,6 +47,7 @@ import {
 } from "@/lib/transaction-allocations";
 import { ledgerDateToDate, transactionLedgerDate } from "@/lib/ledger-date";
 import { aggregateBudgetsForView, budgetAnnualMinor, budgetMonthlyMinor } from "@/lib/budget-calculations";
+import { calculateHierarchicalBudgetRollup } from "@/lib/hierarchical-budget";
 import { minorToMajor } from "@/lib/money";
 
 export type ReportComparisonMode =
@@ -795,7 +796,23 @@ export function computeReportBudgets(
     });
   }
   rows.sort((a, b) => b.percentUsed - a.percentUsed);
-  const budget = rows.reduce((sum, row) => sum + row.budget, 0);
+  const hierarchicalBudgetMinor = (isFullCalendarYear || isSingleCalendarMonth)
+    ? calculateHierarchicalBudgetRollup({
+      budgets: applicableBudgets.map(({ budget }) => budget),
+      categories,
+      year: range.from.getFullYear(),
+      basis: isFullCalendarYear ? "yearly" : "monthly",
+      month: range.from.getMonth() + 1,
+    }).consolidatedAllocationMinor
+    : null;
+  const budget = hierarchicalBudgetMinor === null
+    ? rows.reduce((sum, row) => sum + row.budget, 0)
+    : isFullCalendarYear
+      ? minorToMajor(hierarchicalBudgetMinor)
+      : minorToMajor(Math.round(
+        hierarchicalBudgetMinor *
+        ((differenceInCalendarDays(range.to, range.from) + 1) / getDaysInMonth(range.from)),
+      ));
   const actual = expenseTransactions.reduce(
     (sum, transaction) => sum + financialTransactionAmount(transaction),
     0,

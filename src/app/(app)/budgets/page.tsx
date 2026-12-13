@@ -8,7 +8,7 @@ import { useTransactionsForYears } from '@/hooks/use-transactions';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
-import { PlusCircle, Target, Trash2, Edit, Star, ChevronLeft, ChevronRight, ArrowUp, ArrowDown, WalletCards, UsersRound, FileUp } from 'lucide-react';
+import { PlusCircle, Target, Trash2, Edit, Star, ChevronLeft, ChevronRight, ChevronDown, ChevronRight as ChevronRightIcon, ArrowUp, ArrowDown, WalletCards, UsersRound, FileUp } from 'lucide-react';
 import Link from 'next/link';
 import {
   Dialog,
@@ -52,6 +52,7 @@ const budgetFormSchema = z.object({
   amount: z.coerce.number().positive('Amount must be a positive number.'),
   period: z.enum(['monthly', 'yearly']),
   annualAmountMinor: z.number().int().nonnegative().optional(),
+  allocationBehavior: z.enum(['limit', 'additive']),
 });
 
 type BudgetFormValues = z.infer<typeof budgetFormSchema>;
@@ -109,11 +110,13 @@ function BudgetDialog({ budget, onSave, children, isReadOnly }: { budget?: Budge
       amount: budget.amount,
       period: budget.period,
       annualAmountMinor: budget.annualAmountMinor,
+      allocationBehavior: budget.allocationBehavior ?? 'limit',
     } : {
       categoryId: '',
       amount: 0,
       period: 'monthly',
       annualAmountMinor: undefined,
+      allocationBehavior: 'limit',
     }
   });
 
@@ -124,11 +127,13 @@ function BudgetDialog({ budget, onSave, children, isReadOnly }: { budget?: Budge
           amount: budget.amount,
           period: budget.period,
           annualAmountMinor: budget.annualAmountMinor,
+          allocationBehavior: budget.allocationBehavior ?? 'limit',
         } : {
           categoryId: '',
           amount: 0,
           period: 'monthly',
           annualAmountMinor: undefined,
+          allocationBehavior: 'limit',
         });
         annualAnchorRef.current = budget ? budgetAnnualMinor(budget) : 0;
     }
@@ -235,6 +240,7 @@ function BudgetDialog({ budget, onSave, children, isReadOnly }: { budget?: Budge
               )}
             />
             <FormField control={form.control} name="amount" render={({ field }) => (<FormItem><FormLabel>Budget Amount</FormLabel><FormControl><Input type="number" step="0.01" placeholder="e.g., 500" {...field} onChange={(event) => { field.onChange(event); const next = event.target.value; if (next.trim()) { try { const minor = parseMoneyToMinor(next); annualAnchorRef.current = form.getValues('period') === 'yearly' ? minor : minor * 12; form.setValue('annualAmountMinor', annualAnchorRef.current); } catch { /* validation displays the actionable form error */ } } }} disabled={isReadOnly} /></FormControl><p className="text-xs text-muted-foreground">Monthly equivalent: {formatCurrency(displayedMonthlyMinor)} · Yearly equivalent: {formatCurrency(displayedAnnualMinor)}. The original {watchedPeriod} basis is preserved.</p><FormMessage /></FormItem>)} />
+            <FormField control={form.control} name="allocationBehavior" render={({ field }) => (<FormItem><FormLabel>Parent allocation behavior</FormLabel><FormControl><select {...field} disabled={isReadOnly} className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"><option value="limit">Parent limit — children are included within this amount</option><option value="additive">Additional allocation — add this amount beyond children</option></select></FormControl><p className="text-xs text-muted-foreground">Use Additional allocation only when this parent budget is intentionally separate from its child budgets.</p><FormMessage /></FormItem>)} />
             
             <FormField
               control={form.control}
@@ -331,10 +337,12 @@ function CategoryBudgetsView() {
 
   const [order, setOrder] = useState<string[]>([]);
   const [draggedItem, setDraggedItem] = useState<{item: any, index: number} | null>(null);
+  const [expandedCategoryIds, setExpandedCategoryIds] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     if (budgetDetails) {
         setOrder(budgetDetails.map(b => b.id));
+        setExpandedCategoryIds(new Set(budgetDetails.filter((budget) => (budget as any).depth === 0 || (budget as any).childrenIds?.length).map((budget) => budget.categoryId)));
     }
   }, [budgetDetails]);
 
@@ -343,6 +351,23 @@ function CategoryBudgetsView() {
     const budgetMap = new Map(budgetDetails.map(b => [b.id, b]));
     return order.map(id => budgetMap.get(id)).filter(b => b !== undefined) as typeof budgetDetails;
   }, [order, budgetDetails]);
+
+  const visibleBudgets = useMemo(() => {
+    const byCategory = new Map(orderedBudgets.map((budget) => [budget.categoryId, budget]));
+    return orderedBudgets.filter((budget) => {
+      let parentId = budget.parentCategoryId ?? null;
+      while (parentId) {
+        if (!expandedCategoryIds.has(parentId)) return false;
+        parentId = byCategory.get(parentId)?.parentCategoryId ?? null;
+      }
+      return true;
+    });
+  }, [orderedBudgets, expandedCategoryIds]);
+
+  const consolidatedAllocation = useMemo(
+    () => orderedBudgets.filter((budget) => !budget.parentCategoryId).reduce((sum, budget) => sum + (budget.amountMinor ?? Math.round(budget.amount * 100)), 0),
+    [orderedBudgets],
+  );
 
   const handleSaveBudget = (values: BudgetFormValues, id?: string) => {
     if (isReadOnly) return;
@@ -492,8 +517,21 @@ function CategoryBudgetsView() {
             </CardContent>
         </Card>
       ) : (
+        <>
+        <Card className="border-primary/20 bg-primary/5">
+          <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
+            <div>
+              <p className="text-sm font-medium">Consolidated allocation</p>
+              <p className="text-xs text-muted-foreground">Top-level budgets only; child allocations are rolled up once.</p>
+            </div>
+            <p className="text-xl font-semibold">{new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(consolidatedAllocation / 100)}</p>
+          </CardContent>
+        </Card>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {orderedBudgets.map((budget, index) => (
+          {visibleBudgets.map((budget) => {
+            const index = orderedBudgets.findIndex((candidate) => candidate.id === budget.id);
+            const hasChildren = orderedBudgets.some((candidate) => candidate.parentCategoryId === budget.categoryId);
+            return (
             <div
                 key={budget.id}
                 draggable={!isReadOnly}
@@ -505,10 +543,31 @@ function CategoryBudgetsView() {
                 <Card className="min-w-0 overflow-hidden">
                 <CardHeader>
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                        <div className="min-w-0">
-                            <CardTitle className="break-words">{budget.categoryName}</CardTitle>
+                        <div className="min-w-0" style={{ paddingInlineStart: `${Math.min((budget.depth ?? 0) * 1.25, 5)}rem` }}>
+                            <div className="flex items-start gap-1">
+                              {hasChildren && (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  className="-ml-2 h-7 w-7 shrink-0"
+                                  aria-label={`${expandedCategoryIds.has(budget.categoryId) ? "Collapse" : "Expand"} ${budget.categoryName}`}
+                                  onClick={() => setExpandedCategoryIds((current) => {
+                                    const next = new Set(current);
+                                    if (next.has(budget.categoryId)) next.delete(budget.categoryId); else next.add(budget.categoryId);
+                                    return next;
+                                  })}
+                                >
+                                  {expandedCategoryIds.has(budget.categoryId) ? <ChevronDown className="h-4 w-4" /> : <ChevronRightIcon className="h-4 w-4" />}
+                                </Button>
+                              )}
+                              <div className="min-w-0">
+                                <CardTitle className="break-words">{budget.categoryName.split(" > ").at(-1)}</CardTitle>
+                                <CardDescription className="break-words">{budget.categoryName.includes(" > ") ? budget.categoryName.split(" > ").slice(0, -1).reverse().join(" › ") : "Top-level category"}</CardDescription>
+                              </div>
+                            </div>
                             <CardDescription>
-                                {new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(budget.amount)} / {budgetViewBasis === 'yearly' ? 'year' : 'month'}{budget.allocationConflict ? ' · overlapping structures resolved' : ''}
+                                {new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(budget.amount)} / {budgetViewBasis === 'yearly' ? 'year' : 'month'} · {budget.rollupKind === 'calculated' ? 'Calculated total' : budget.rollupKind === 'parent-limit' ? 'Parent limit' : budget.rollupKind === 'additive' ? 'Additional allocation' : 'Explicit allocation'}{budget.allocationConflict ? ' · overlapping structures resolved' : ''}
                             </CardDescription>
                         </div>
                         <div className="flex flex-wrap items-center gap-1">
@@ -517,7 +576,7 @@ function CategoryBudgetsView() {
                               size="icon"
                               className="h-11 w-11 md:h-10 md:w-10"
                               onClick={() => !isReadOnly && toggleFavoriteBudget(budget.id)}
-                              disabled={isReadOnly}
+                              disabled={isReadOnly || budget.rollupKind === 'calculated'}
                               aria-label={budget.isFavorite ? `Remove ${budget.categoryName} from favorites` : `Favorite ${budget.categoryName}`}
                             >
                                 <Star className={cn("h-4 w-4", budget.isFavorite ? "text-yellow-400 fill-yellow-400" : "text-muted-foreground")}/>
@@ -527,7 +586,7 @@ function CategoryBudgetsView() {
                                   variant="ghost"
                                   size="icon"
                                   className="h-11 w-11 md:h-10 md:w-10"
-                                  disabled={isReadOnly || (budget.sourceBudgetIds?.length ?? 0) > 1}
+                                  disabled={isReadOnly || (budget.sourceBudgetIds?.length ?? 0) > 1 || budget.rollupKind === 'calculated'}
                                   aria-label={`Edit ${budget.categoryName} budget`}
                                 >
                                   <Edit className="h-4 w-4"/>
@@ -538,7 +597,7 @@ function CategoryBudgetsView() {
                               size="icon"
                               className="h-11 w-11 md:h-10 md:w-10"
                               onClick={() => !isReadOnly && deleteBudget(budget.id)}
-                              disabled={isReadOnly}
+                              disabled={isReadOnly || budget.rollupKind === 'calculated'}
                               aria-label={`Delete ${budget.categoryName} budget`}
                             >
                                 <Trash2 className="h-4 w-4 text-red-500"/>
@@ -585,6 +644,9 @@ function CategoryBudgetsView() {
                         {new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(budget.remaining)} {budget.remaining >= 0 ? 'left' : 'over'}
                         </span>
                     </div>
+                    {(budget.unallocatedMinor ?? 0) > 0 && <p className="text-xs text-muted-foreground">Unallocated: {new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format((budget.unallocatedMinor ?? 0) / 100)}</p>}
+                    {(budget.overallocatedMinor ?? 0) > 0 && <p className="text-xs font-medium text-destructive">Overallocated by {new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format((budget.overallocatedMinor ?? 0) / 100)}</p>}
+                    {budget.remaining < 0 && <p className="text-xs font-medium text-destructive">Overspending: {new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(Math.abs(budget.remaining))}</p>}
                     </div>
                     {isComparing && budget.deltas && (
                          <ComparisonCard
@@ -595,8 +657,10 @@ function CategoryBudgetsView() {
                 </CardContent>
                 </Card>
             </div>
-          ))}
+            );
+          })}
         </div>
+        </>
       )}
     </div>
   );

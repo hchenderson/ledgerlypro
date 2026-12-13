@@ -9,6 +9,10 @@ import {
   budgetMonthlyMinor,
   canonicalBudgetAllocationFields,
 } from "@/lib/budget-calculations";
+import {
+  calculateHierarchicalBudgetRollup,
+  sumBudgetRowsWithoutHierarchy,
+} from "@/lib/hierarchical-budget";
 import type { Budget, Category } from "@/types";
 
 export type BudgetImportMode = "create-only" | "update-only" | "create-and-update";
@@ -34,6 +38,7 @@ export type BudgetImportMapping = {
   month: string;
   budgetId: string;
   allocationType: string;
+  allocationBehavior: string;
   monthColumns: Partial<Record<number, string>>;
 };
 
@@ -53,6 +58,7 @@ export type BudgetImportRow = {
   year?: number;
   month?: number;
   allocationType?: "independent" | "subtotal";
+  allocationBehavior?: "limit" | "additive";
   skipped?: boolean;
   error?: string;
 };
@@ -80,18 +86,23 @@ export type BudgetImportPlan = {
     existingMinor: number;
     proposedMinor: number;
     netChangeMinor: number;
+    rawExistingMinor: number;
+    rawProposedMinor: number;
+    consolidatedExistingMinor: number;
+    consolidatedProposedMinor: number;
   };
+  hierarchyDiagnostics: string[];
 };
 
 export const BUDGET_IMPORT_TEMPLATE =
-  "Category Path,Amount,Period,Year,Month,Allocation Type,Budget ID\n";
+  "Category Path,Amount,Period,Year,Month,Allocation Type,Allocation Behavior,Budget ID\n";
 
 export const BUDGET_IMPORT_EXAMPLE = [
-  "Category Path,Amount,Period,Year,Month,Allocation Type,Budget ID",
-  "01 Building > General Building > Building Insurance,12500.00,yearly,2027,,independent,",
-  "01 Building > General Building > Building Supplies,3500.00,yearly,2027,,independent,",
-  "01 Building > Utilities > Electricity,500.00,monthly,2027,1,independent,",
-  "01 Building > Utilities > Electricity,550.00,monthly,2027,2,independent,",
+  "Category Path,Amount,Period,Year,Month,Allocation Type,Allocation Behavior,Budget ID",
+  "01 Building > General Building > Building Insurance,12500.00,yearly,2027,,independent,limit,",
+  "01 Building > General Building > Building Supplies,3500.00,yearly,2027,,independent,limit,",
+  "01 Building > Utilities > Electricity,500.00,monthly,2027,1,independent,limit,",
+  "01 Building > Utilities > Electricity,550.00,monthly,2027,2,independent,limit,",
 ].join("\n") + "\n";
 
 const MONTH_NAMES = [
@@ -110,6 +121,7 @@ const HEADER_ALIASES: Record<keyof Omit<BudgetImportMapping, "monthColumns">, st
   month: ["month", "budget month"],
   budgetId: ["budget id", "budget identifier", "id"],
   allocationType: ["allocation type", "row type", "subtotal"],
+  allocationBehavior: ["allocation behavior", "budget behavior", "parent behavior", "limit or additive"],
 };
 
 function normalized(value: string): string {
@@ -138,6 +150,7 @@ export function suggestBudgetColumnMapping(headers: string[]): BudgetImportMappi
     month: "",
     budgetId: "",
     allocationType: "",
+    allocationBehavior: "",
     monthColumns: {},
   };
   const normalizedHeaders = headers.map((header) => ({ header, key: compact(header) }));
@@ -203,6 +216,14 @@ function parseAllocationType(value: string): "independent" | "subtotal" | undefi
   throw new Error(`Allocation type “${value}” is not recognized. Use Independent or Subtotal.`);
 }
 
+function parseAllocationBehavior(value: string): "limit" | "additive" | undefined {
+  const key = normalized(value);
+  if (!key) return undefined;
+  if (["limit", "parent limit", "overarching", "overarching limit"].includes(key)) return "limit";
+  if (["additive", "additional", "additional allocation"].includes(key)) return "additive";
+  throw new Error(`Allocation behavior “${value}” is not recognized. Use Limit or Additive.`);
+}
+
 export function parseBudgetRows(
   records: Record<string, string>[],
   mapping: BudgetImportMapping,
@@ -234,6 +255,8 @@ export function parseBudgetRows(
 
       const typeValue = mapping.allocationType ? raw[mapping.allocationType]?.trim() : "";
       row.allocationType = typeValue ? parseAllocationType(typeValue) : undefined;
+      const behaviorValue = mapping.allocationBehavior ? raw[mapping.allocationBehavior]?.trim() : "";
+      row.allocationBehavior = behaviorValue ? parseAllocationBehavior(behaviorValue) : undefined;
 
       const monthValue = mapping.month ? raw[mapping.month]?.trim() : "";
       row.month = monthValue ? parseMonth(monthValue) : undefined;
@@ -323,6 +346,7 @@ function rowBudget(row: BudgetImportRow, existing?: Budget): Omit<Budget, "id"> 
     period: row.period,
     year: row.year,
     ...(row.month === undefined ? {} : { month: row.month }),
+    ...((row.allocationBehavior ?? existing?.allocationBehavior) ? { allocationBehavior: row.allocationBehavior ?? existing?.allocationBehavior } : {}),
     isFavorite: existing?.isFavorite ?? false,
   };
 }
@@ -331,6 +355,7 @@ export function planBudgetImport(
   rows: BudgetImportRow[],
   existingBudgets: Budget[],
   mode: BudgetImportMode,
+  categories: Category[] = [],
 ): BudgetImportPlan {
   const existingByIdentity = new Map(existingBudgets.map((budget) => [budgetIdentityKey(budget), budget]));
   const seen = new Set<string>();
@@ -395,7 +420,38 @@ export function planBudgetImport(
     skipped: rowsWithParentWarnings.filter((row) => ["conflict", "unmatched", "skipped"].includes(row.status)).length,
     invalid: rowsWithParentWarnings.filter((row) => ["invalid", "category-required"].includes(row.status)).length,
   };
-  return { mode, rows: rowsWithParentWarnings, counts, totals: { existingMinor, proposedMinor, netChangeMinor: proposedMinor - existingMinor } };
+  const plannedById = new Map(existingBudgets.map((budget) => [budget.id, budget]));
+  for (const row of reconciled) {
+    if (!row.budget) continue;
+    const id = row.existingBudget?.id ?? budgetImportDocumentId(row.identityKey ?? `${row.categoryId}|${row.period}|${row.year}|${row.month ?? "recurring"}`);
+    plannedById.set(id, { ...row.budget, id });
+  }
+  const years = new Set([
+    ...existingBudgets.map((budget) => budget.year),
+    ...reconciled.flatMap((row) => row.year === undefined ? [] : [row.year]),
+  ]);
+  const consolidatedExistingMinor = categories.length === 0
+    ? existingMinor
+    : [...years].reduce((sum, year) => sum + calculateHierarchicalBudgetRollup({ budgets: existingBudgets, categories, year }).consolidatedAllocationMinor, 0);
+  const consolidatedProposedMinor = categories.length === 0
+    ? proposedMinor
+    : [...years].reduce((sum, year) => sum + calculateHierarchicalBudgetRollup({ budgets: [...plannedById.values()], categories, year }).consolidatedAllocationMinor, 0);
+  const hierarchyDiagnostics = categories.length === 0 ? [] : [...years].flatMap((year) => calculateHierarchicalBudgetRollup({ budgets: [...plannedById.values()], categories, year }).diagnostics);
+  return {
+    mode,
+    rows: rowsWithParentWarnings,
+    counts,
+    totals: {
+      existingMinor,
+      proposedMinor,
+      netChangeMinor: proposedMinor - existingMinor,
+      rawExistingMinor: sumBudgetRowsWithoutHierarchy(existingBudgets),
+      rawProposedMinor: sumBudgetRowsWithoutHierarchy([...plannedById.values()]),
+      consolidatedExistingMinor,
+      consolidatedProposedMinor,
+    },
+    hierarchyDiagnostics,
+  };
 }
 
 export function budgetImportRowsToWrite(plan: BudgetImportPlan): PlannedBudgetRow[] {
@@ -409,7 +465,7 @@ function csvCell(value: string | number): string {
 }
 
 export function exportBudgetsCsv(budgets: Budget[], categories: Category[]): string {
-  const header = ["Budget ID", "Category Path", "Category ID", "Amount", "Period", "Month", "Year", "Allocation Type", "Monthly Equivalent", "Yearly Equivalent", "Original Basis"];
+  const header = ["Budget ID", "Category Path", "Category ID", "Amount", "Period", "Month", "Year", "Allocation Type", "Allocation Behavior", "Monthly Equivalent", "Yearly Equivalent", "Original Basis"];
   const rows = budgets.map((budget) => [
     budget.id,
     buildCategoryPathLabel(budget.categoryId, categories) ?? "Unknown Category",
@@ -419,6 +475,7 @@ export function exportBudgetsCsv(budgets: Budget[], categories: Category[]): str
     budget.month ?? "",
     budget.year,
     budget.month === undefined ? "independent" : "independent",
+    budget.allocationBehavior ?? "limit",
     minorToMajor(budgetMonthlyMinor(budget, budget.month ?? 1)).toFixed(2),
     minorToMajor(budgetAnnualMinor(budget)).toFixed(2),
     budget.period,

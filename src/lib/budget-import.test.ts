@@ -62,6 +62,15 @@ describe("budget CSV import", () => {
     expect(rows[0].error).toBeUndefined();
   });
 
+  it("parses explicit parent-limit and additive behavior without treating source type as additive", () => {
+    const mapping = suggestBudgetColumnMapping(["Category", "Amount", "Period", "Year", "Allocation Type", "Allocation Behavior"]);
+    const rows = parseBudgetRows([
+      { Category: "Utilities", Amount: "12000.00", Period: "yearly", Year: "2027", "Allocation Type": "Independent", "Allocation Behavior": "Limit" },
+      { Category: "Electricity", Amount: "6500.00", Period: "yearly", Year: "2027", "Allocation Type": "Independent", "Allocation Behavior": "Additional" },
+    ], mapping, {}, categories);
+    expect(rows.map((row) => row.allocationBehavior)).toEqual(["limit", "additive"]);
+  });
+
   it("does not confuse subcategory or budget identifier headers with primary fields", () => {
     const mapping = suggestBudgetColumnMapping(["Subcategory", "Category", "Category ID", "Budget ID", "Budgeted Amount", "Period", "Year"]);
     expect(mapping.category).toBe("Category");

@@ -25,6 +25,9 @@ export type BudgetPortalBudgetSummary = {
   overBudget: boolean;
   categoryBreakdown: BudgetPortalCategoryLine[];
   overlapsOtherAssignedBudget: boolean;
+  rollupKind?: "calculated" | "parent-limit" | "additive" | "explicit";
+  unallocatedMinor?: number;
+  overallocatedMinor?: number;
 };
 
 export type BudgetPortalSummaryResponse = {
