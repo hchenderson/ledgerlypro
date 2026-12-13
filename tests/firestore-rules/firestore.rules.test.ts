@@ -156,6 +156,33 @@ describe("owner isolation and normal reads", () => {
   });
 });
 
+describe("hierarchical budget fields", () => {
+  const budget = (id: string, overrides: Record<string, unknown> = {}) => ({
+    id,
+    categoryId: "utilities",
+    amount: 12000,
+    amountMinor: 1200000,
+    currency: "USD",
+    period: "yearly",
+    year: 2026,
+    allocationBehavior: "limit",
+    ...overrides,
+  });
+
+  it("allows explicit parent-limit and additive behavior values", async () => {
+    const alice = environment.authenticatedContext(ALICE).firestore();
+    await assertSucceeds(setDoc(doc(alice, `users/${ALICE}/budgets/limit`), budget("limit")));
+    await assertSucceeds(setDoc(doc(alice, `users/${ALICE}/budgets/additive`), budget("additive", { allocationBehavior: "additive" })));
+  });
+
+  it("rejects unknown allocation behavior and cross-user writes", async () => {
+    const alice = environment.authenticatedContext(ALICE).firestore();
+    const bob = environment.authenticatedContext(BOB).firestore();
+    await assertFails(setDoc(doc(alice, `users/${ALICE}/budgets/invalid`), budget("invalid", { allocationBehavior: "replace-all" })));
+    await assertFails(setDoc(doc(bob, `users/${ALICE}/budgets/cross-user`), budget("cross-user")));
+  });
+});
+
 describe("transactions and DATA-001 compatibility", () => {
   it("allows valid canonical and legacy manual entries", async () => {
     const alice = environment.authenticatedContext(ALICE).firestore();

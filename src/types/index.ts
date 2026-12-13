@@ -334,6 +334,13 @@ export type Budget = {
   /** A month-specific allocation from a monthly budget matrix (1-12).
    * Omitted means the allocation recurs in every month. */
   month?: number;
+  /**
+   * How an explicitly assigned parent allocation relates to its children.
+   * Legacy records omit this field and are treated as parent limits when they
+   * have descendants, preserving their approved allocation without adding it
+   * to the child allocations a second time.
+   */
+  allocationBehavior?: "limit" | "additive";
   isFavorite?: boolean;
 };
 

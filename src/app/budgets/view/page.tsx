@@ -145,7 +145,7 @@ export default function BudgetPortalPage() {
             {summary.budgets.map((budget) => (
               <Card key={budget.id} className={budget.overBudget ? "border-destructive/60" : ""}>
                 <CardHeader>
-                  <div className="flex items-start justify-between gap-3"><div><CardTitle className="break-words text-xl">{budget.name}</CardTitle><CardDescription>{budget.periodLabel} · {budget.period === "monthly" ? "Monthly" : "Yearly"} budget</CardDescription></div>{budget.overBudget ? <Badge variant="destructive">Over budget</Badge> : null}</div>
+                  <div className="flex items-start justify-between gap-3"><div><CardTitle className="break-words text-xl">{budget.name}</CardTitle><CardDescription>{budget.periodLabel} · {budget.period === "monthly" ? "Monthly" : "Yearly"} budget{budget.rollupKind === "parent-limit" ? " · Parent limit" : budget.rollupKind === "calculated" ? " · Calculated total" : budget.rollupKind === "additive" ? " · Additional allocation" : ""}</CardDescription></div>{budget.overBudget ? <Badge variant="destructive">Over budget</Badge> : budget.overallocatedMinor ? <Badge variant="outline">Overallocated</Badge> : null}</div>
                 </CardHeader>
                 <CardContent className="space-y-5">
                   <div className="grid grid-cols-3 gap-2">
@@ -154,6 +154,8 @@ export default function BudgetPortalPage() {
                     <div><p className="text-xs text-muted-foreground">Remaining</p><p className={`mt-1 font-semibold ${budget.overBudget ? "text-destructive" : ""}`}>{currency(budget.remainingMinor)}</p></div>
                   </div>
                   <div><div className="mb-2 flex justify-between text-sm"><span>Used</span><span>{budget.percentageUsed === null ? "No budget amount" : `${budget.percentageUsed.toFixed(1)}%`}</span></div><Progress value={Math.max(0, Math.min(100, budget.percentageUsed ?? 0))} className={budget.overBudget ? "[&>div]:bg-destructive" : ""} /></div>
+                  {budget.unallocatedMinor ? <p className="text-xs text-muted-foreground">Unallocated: {currency(budget.unallocatedMinor)}</p> : null}
+                  {budget.overallocatedMinor ? <p className="text-xs font-medium text-destructive">Child allocations exceed this limit by {currency(budget.overallocatedMinor)}</p> : null}
                   {budget.categoryBreakdown.length > 1 ? <div className="space-y-2 border-t pt-4"><p className="text-sm font-medium">Authorized category breakdown</p>{budget.categoryBreakdown.slice(0, 8).map((line) => <div key={`${line.categoryId}:${line.name}`} className="flex justify-between gap-4 text-sm"><span className="truncate text-muted-foreground">{line.name}</span><span>{currency(line.spendingMinor)}</span></div>)}</div> : null}
                   {budget.overlapsOtherAssignedBudget ? <p className="text-xs text-muted-foreground">This card overlaps another assigned parent or child budget. Do not add the cards together.</p> : null}
                 </CardContent>

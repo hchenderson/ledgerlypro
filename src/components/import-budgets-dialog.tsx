@@ -46,6 +46,7 @@ const EMPTY_MAPPING: BudgetImportMapping = {
   month: "",
   budgetId: "",
   allocationType: "",
+  allocationBehavior: "",
   monthColumns: {},
 };
 
@@ -194,7 +195,7 @@ export function ImportBudgetsDialog({
   const buildPlan = () => {
     const parsedRows = expandMonthlyMatrixRows(records, mapping, defaults, categories);
     setRows(parsedRows);
-    setPlan(planBudgetImport(parsedRows, budgets, mode));
+    setPlan(planBudgetImport(parsedRows, budgets, mode, categories));
     setStep("review");
   };
 
@@ -203,8 +204,8 @@ export function ImportBudgetsDialog({
   };
 
   useEffect(() => {
-    if (step === "review" && rows.length > 0) setPlan(planBudgetImport(rows, budgets, mode));
-  }, [budgets, mode, rows, step]);
+    if (step === "review" && rows.length > 0) setPlan(planBudgetImport(rows, budgets, mode, categories));
+  }, [budgets, categories, mode, rows, step]);
 
   const filteredRows = useMemo(() => {
     if (!plan) return [];
@@ -289,7 +290,7 @@ export function ImportBudgetsDialog({
       <>
         <DialogHeader><DialogTitle>Step 2: Map columns</DialogTitle><DialogDescription>{file?.name} · {records.length} detected data rows. Choose the source columns; unresolved rows remain visible for correction.</DialogDescription></DialogHeader>
         <div className="max-h-[min(62vh,40rem)] space-y-5 overflow-y-auto py-4 pr-1">
-          <div className="grid gap-4 sm:grid-cols-2">{field("Full category path", "categoryPath")} {field("Category", "category")} {field("Subcategory", "subcategory")} {field("Category ID", "categoryId")} {field("Amount", "amount")} {field("Period", "period")} {field("Year", "year")} {field("Month", "month")} {field("Budget ID", "budgetId")} {field("Allocation type", "allocationType")}</div>
+          <div className="grid gap-4 sm:grid-cols-2">{field("Full category path", "categoryPath")} {field("Category", "category")} {field("Subcategory", "subcategory")} {field("Category ID", "categoryId")} {field("Amount", "amount")} {field("Period", "period")} {field("Year", "year")} {field("Month", "month")} {field("Budget ID", "budgetId")} {field("Allocation type", "allocationType")} {field("Allocation behavior", "allocationBehavior")}</div>
           <div className="grid gap-4 rounded-md border p-4 sm:grid-cols-3">
             <div className="sm:col-span-3"><p className="text-sm font-medium">Monthly matrix columns</p><p className="text-xs text-muted-foreground">If mapped, each nonblank month becomes its own month-specific budget. Do not also map Amount or Month.</p></div>
             {([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const).map((month) => <div className="space-y-1" key={month}><Label>{new Date(2020, month - 1, 1).toLocaleString("en-US", { month: "long" })}</Label><Select value={mapping.monthColumns[month] || "__none__"} onValueChange={(value) => setMapping((current) => ({ ...current, monthColumns: { ...current.monthColumns, [month]: value === "__none__" ? "" : value } }))}><SelectTrigger><SelectValue placeholder="Not mapped" /></SelectTrigger><SelectContent>{mappingOptions(headers, mapping.monthColumns[month] ?? "")}</SelectContent></Select></div>)}
@@ -312,7 +313,8 @@ export function ImportBudgetsDialog({
       <>
         <DialogHeader><DialogTitle>Step 3: Review and validate</DialogTitle><DialogDescription>{formatBudgetImportSummary(plan)} Totals are calculated in integer cents and existing budgets are matched by category, period, year, and month.</DialogDescription></DialogHeader>
         <div className="space-y-4 py-4">
-          <div className="grid gap-3 sm:grid-cols-3"><Card><CardHeader className="p-3"><CardDescription>Existing allocation</CardDescription><CardTitle className="text-lg">${minorToMajor(plan.totals.existingMinor).toFixed(2)}</CardTitle></CardHeader></Card><Card><CardHeader className="p-3"><CardDescription>Proposed allocation</CardDescription><CardTitle className="text-lg">${minorToMajor(plan.totals.proposedMinor).toFixed(2)}</CardTitle></CardHeader></Card><Card><CardHeader className="p-3"><CardDescription>Net change</CardDescription><CardTitle className={cn("text-lg", plan.totals.netChangeMinor < 0 ? "text-emerald-700" : "text-amber-700")}>${minorToMajor(plan.totals.netChangeMinor).toFixed(2)}</CardTitle></CardHeader></Card></div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><Card><CardHeader className="p-3"><CardDescription>Raw imported rows</CardDescription><CardTitle className="text-lg">${minorToMajor(plan.totals.rawProposedMinor).toFixed(2)}</CardTitle><p className="text-xs text-muted-foreground">Diagnostic sum; includes overlapping hierarchy rows.</p></CardHeader></Card><Card><CardHeader className="p-3"><CardDescription>Consolidated proposed</CardDescription><CardTitle className="text-lg">${minorToMajor(plan.totals.consolidatedProposedMinor).toFixed(2)}</CardTitle><p className="text-xs text-muted-foreground">Top-level effective allocation.</p></CardHeader></Card><Card><CardHeader className="p-3"><CardDescription>Net consolidated change</CardDescription><CardTitle className={cn("text-lg", plan.totals.consolidatedProposedMinor - plan.totals.consolidatedExistingMinor < 0 ? "text-emerald-700" : "text-amber-700")}>${minorToMajor(plan.totals.consolidatedProposedMinor - plan.totals.consolidatedExistingMinor).toFixed(2)}</CardTitle></CardHeader></Card><Card><CardHeader className="p-3"><CardDescription>Row allocation change</CardDescription><CardTitle className="text-lg">${minorToMajor(plan.totals.netChangeMinor).toFixed(2)}</CardTitle></CardHeader></Card></div>
+          {plan.hierarchyDiagnostics.length > 0 ? <p className="text-xs text-muted-foreground">Hierarchy diagnostics: {plan.hierarchyDiagnostics.join(" ")}</p> : null}
           <Input placeholder="Search categories or validation messages" value={query} onChange={(event) => setQuery(event.target.value)} aria-label="Search budget import rows" />
           <div className="flex w-fit rounded-lg border bg-card p-1" role="group" aria-label="Budget import preview basis">
             {(["monthly", "yearly"] as const).map((basis) => <Button key={basis} type="button" size="sm" variant={previewBasis === basis ? "default" : "ghost"} onClick={() => setPreviewBasis(basis)}>{basis === "monthly" ? "Monthly preview" : "Yearly preview"}</Button>)}

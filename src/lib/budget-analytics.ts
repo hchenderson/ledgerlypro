@@ -17,6 +17,10 @@ import {
   aggregateBudgetsForView,
   type BudgetViewBasis,
 } from "@/lib/budget-calculations";
+import {
+  calculateHierarchicalBudgetRollup,
+  type HierarchicalBudgetNode,
+} from "@/lib/hierarchical-budget";
 
 export interface BudgetDetails extends Budget {
   categoryName: string;
@@ -31,6 +35,16 @@ export interface BudgetDetails extends Budget {
   allocationBasis?: BudgetViewBasis;
   sourceBudgetIds?: string[];
   allocationConflict?: boolean;
+  parentCategoryId?: string | null;
+  depth?: number;
+  rollupKind?: HierarchicalBudgetNode["rollupKind"];
+  explicitAllocationMinor?: number | null;
+  calculatedChildAllocationMinor?: number;
+  unallocatedMinor?: number;
+  overallocatedMinor?: number;
+  directSpendingMinor?: number;
+  descendantSpendingMinor?: number;
+  totalSpendingMinor?: number;
 }
 
 export interface GetBudgetDetailsParams {
@@ -47,11 +61,10 @@ export interface GetBudgetDetailsParams {
 /**
  * Computes the per-budget cards used by Budgets and Dashboard.
  *
- * A parent budget intentionally includes its whole category subtree. When a
- * parent and child budget both exist, their individual cards overlap; callers
- * must not sum those card values. The Reports aggregate instead assigns each
- * expense to the most-specific matching budget so its total can reconcile to
- * report expenses without double counting.
+ * Legacy callers without a view basis retain their original per-record shape.
+ * View-based callers use the shared hierarchical engine: parent limits and
+ * child allocations are displayed together, while consolidated totals are
+ * derived from root effective allocations only.
  */
 export function calculateBudgetDetails(
   {
@@ -67,6 +80,72 @@ export function calculateBudgetDetails(
 ): BudgetDetails[] {
   const reportYear = getYear(forDate);
   const reportingTransactions = financialReportingTransactions(transactions);
+
+  if (viewBasis) {
+    const rollup = calculateHierarchicalBudgetRollup({
+      budgets: activeBudgets,
+      categories,
+      transactions,
+      year: reportYear,
+      basis: viewBasis,
+      month: forDate.getMonth() + 1,
+    });
+    const comparisonRollup = comparisonYear
+      ? calculateHierarchicalBudgetRollup({
+        budgets: comparisonBudgets,
+        categories,
+        transactions,
+        year: comparisonYear,
+        basis: viewBasis,
+        month: forDate.getMonth() + 1,
+      })
+      : undefined;
+    return rollup.nodes
+      .filter((node) => node.categoryType === "expense")
+      .map((node) => {
+        const representative = node.representativeBudget ?? {
+          id: `rollup-${node.categoryId}-${reportYear}`,
+          categoryId: node.categoryId,
+          amount: minorToMajor(node.effectiveAllocationMinor),
+          amountMinor: node.effectiveAllocationMinor,
+          currency: "USD" as const,
+          annualAmountMinor: viewBasis === "yearly" ? node.effectiveAllocationMinor : node.effectiveAllocationMinor * 12,
+          period: viewBasis,
+          year: reportYear,
+          ...(viewBasis === "monthly" ? { month: forDate.getMonth() + 1 } : {}),
+        } satisfies Budget;
+        const comparisonNode = comparisonRollup?.nodes.find((candidate) => candidate.categoryId === node.categoryId);
+        const budgetAmount = minorToMajor(node.effectiveAllocationMinor);
+        const spent = minorToMajor(node.totalSpendingMinor);
+        return {
+          ...representative,
+          amount: budgetAmount,
+          amountMinor: node.effectiveAllocationMinor,
+          categoryName: node.path.join(" > "),
+          spent,
+          remaining: minorToMajor(node.remainingMinor),
+          progress: node.percentageUtilized ?? 0,
+          deltas: comparisonNode ? {
+            amount: budgetAmount - minorToMajor(comparisonNode.effectiveAllocationMinor),
+            spent: spent - minorToMajor(comparisonNode.totalSpendingMinor),
+            remaining: minorToMajor(node.remainingMinor - comparisonNode.remainingMinor),
+          } : null,
+          allocationBasis: viewBasis,
+          sourceBudgetIds: node.sourceBudgetIds,
+          allocationConflict: node.sourceBudgetIds.length > 1 || node.overallocatedMinor > 0,
+          parentCategoryId: node.parentCategoryId,
+          depth: node.depth,
+          rollupKind: node.rollupKind,
+          explicitAllocationMinor: node.explicitAllocationMinor,
+          calculatedChildAllocationMinor: node.calculatedChildAllocationMinor,
+          unallocatedMinor: node.unallocatedMinor,
+          overallocatedMinor: node.overallocatedMinor,
+          directSpendingMinor: node.directSpendingMinor,
+          descendantSpendingMinor: node.descendantSpendingMinor,
+          totalSpendingMinor: node.totalSpendingMinor,
+        } satisfies BudgetDetails;
+      });
+  }
 
   const findFirstTransactionYearForBudget = (
     allTransactions: Transaction[],

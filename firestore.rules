@@ -297,7 +297,7 @@ service cloud.firestore {
     function validBudget(data, budgetId) {
       return data.keys().hasOnly([
         'id', 'categoryId', 'amount', 'amountMinor', 'currency',
-        'annualAmountMinor', 'period', 'year', 'month', 'isFavorite'
+        'annualAmountMinor', 'period', 'year', 'month', 'allocationBehavior', 'isFavorite'
       ])
         && data.keys().hasAll(['id', 'categoryId', 'amount', 'period', 'year'])
         && validDocumentId(data, budgetId)
@@ -307,6 +307,8 @@ service cloud.firestore {
           || (data.annualAmountMinor is int
             && data.annualAmountMinor >= 0
             && data.annualAmountMinor <= 9000000000000))
+        && (!data.keys().hasAny(['allocationBehavior'])
+          || data.allocationBehavior in ['limit', 'additive'])
         && data.period in ['monthly', 'yearly']
         && data.year is int && data.year >= 1900 && data.year <= 2200
         && (!data.keys().hasAny(['month'])
@@ -325,13 +327,15 @@ service cloud.firestore {
           || (data.annualAmountMinor is int
             && data.annualAmountMinor >= 0
             && data.annualAmountMinor <= 9000000000000))
+        && (!data.keys().hasAny(['allocationBehavior'])
+          || data.allocationBehavior in ['limit', 'additive'])
         && data.period in ['monthly', 'yearly']
         && data.year is int && data.year >= 1900 && data.year <= 2200
         && (!data.keys().hasAny(['month'])
           || (data.month is int && data.month >= 1 && data.month <= 12))
         && data.diff(previous).affectedKeys().hasOnly([
           'id', 'categoryId', 'amount', 'amountMinor', 'currency',
-          'annualAmountMinor', 'period', 'year', 'month', 'isFavorite'
+          'annualAmountMinor', 'period', 'year', 'month', 'allocationBehavior', 'isFavorite'
         ]);
     }
 

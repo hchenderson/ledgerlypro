@@ -27,6 +27,7 @@ import type {
 } from "@/lib/budget-portal-types";
 import type { Budget, Category, PlaidItem, Transaction } from "@/types";
 import { aggregateBudgetsForView, type BudgetViewBasis } from "@/lib/budget-calculations";
+import { calculateHierarchicalBudgetRollup } from "@/lib/hierarchical-budget";
 
 function asIso(value: unknown): string | null {
   if (value instanceof Timestamp) return value.toDate().toISOString();
@@ -84,6 +85,10 @@ export function calculatePortalBudgetSummaries({
       : { ids: [budget.categoryId], names: [] };
     const year = budget.year;
     const month = forDate.getMonth();
+    const hierarchy = viewBasis
+      ? calculateHierarchicalBudgetRollup({ budgets: available, categories, transactions, year, basis: viewBasis, month: month + 1 })
+      : undefined;
+    const hierarchyNode = hierarchy?.nodes.find((node) => node.categoryId === budget.categoryId);
     const grouped = new Map<string, { categoryId: string | null; name: string; spendingMinor: number }>();
     for (const transaction of reportingLines) {
       if (transaction.type !== "expense") continue;
@@ -103,8 +108,8 @@ export function calculatePortalBudgetSummaries({
         : transactionMinor;
       grouped.set(key, current);
     }
-    const budgetedMinor = allocatedMinor;
-    const spendingMinor = Math.round((detail?.spent ?? 0) * 100);
+    const budgetedMinor = hierarchyNode?.effectiveAllocationMinor ?? allocatedMinor;
+    const spendingMinor = hierarchyNode?.totalSpendingMinor ?? Math.round((detail?.spent ?? 0) * 100);
     const remainingMinor = budgetedMinor - spendingMinor;
     const overlapsOtherAssignedBudget = available.some((other) => {
       if (other.id === budget.id) return false;
@@ -115,7 +120,7 @@ export function calculatePortalBudgetSummaries({
     });
     return {
       id: budget.id,
-      name: detail?.categoryName ?? categoryResult?.path.map((item) => item.name).join(" > ") ?? "Unavailable budget",
+      name: hierarchyNode?.path.join(" > ") ?? detail?.categoryName ?? categoryResult?.path.map((item) => item.name).join(" > ") ?? "Unavailable budget",
       period: viewBasis ?? budget.period,
       ...((viewBasis ?? budget.period) === "monthly" ? { month } : {}),
       periodLabel: (viewBasis ?? budget.period) === "yearly"
@@ -130,6 +135,11 @@ export function calculatePortalBudgetSummaries({
       overBudget: remainingMinor < 0,
       categoryBreakdown: [...grouped.values()].sort((a, b) => b.spendingMinor - a.spendingMinor),
       overlapsOtherAssignedBudget,
+      ...(hierarchyNode ? {
+        rollupKind: hierarchyNode.rollupKind,
+        unallocatedMinor: hierarchyNode.unallocatedMinor,
+        overallocatedMinor: hierarchyNode.overallocatedMinor,
+      } : {}),
     } satisfies BudgetPortalBudgetSummary;
   });
   return {

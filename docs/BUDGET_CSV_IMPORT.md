@@ -53,6 +53,16 @@ The stored budget document remains authoritative in its original `period` and `a
 
 The Budgets page, Dashboard cards, reports, CSV review, and Budget Portal use the shared cent-based calculation utility. Actual spending is always taken from transactions in the selected month or calendar year; it is never multiplied or divided to approximate actuals. The selected Budgets-page basis is saved in the existing user settings document as `budgetViewBasis`.
 
+## Hierarchical rollups and consolidated totals
+
+Ledgerly treats category budgets as a tree. A parent row with no explicit allocation is a calculated rollup of its children. An explicit parent row is a limit by default: its approved amount remains authoritative, while child allocations are shown as diagnostics beneath it. The parent is not added to its children a second time. An intentionally additive parent must opt in with `Allocation Behavior=additive` in the CSV or the manual budget editor. The older `Allocation Type` column describes the source row and does not by itself make an allocation additive.
+
+Each hierarchy node exposes its explicit allocation, calculated child allocation, effective allocation, unallocated amount, overallocated amount, direct spending, descendant spending, total spending, remaining amount, and utilization. Over-allocation (children exceed a parent limit) is distinct from over-spending (actual expenses exceed the effective allocation). Category traversal is cycle-safe and duplicate category IDs are reported rather than counted twice.
+
+The importer shows both the raw row sum and the consolidated top-level total. The raw sum is diagnostic and may include every parent and child row; only root effective allocations are used for organization-level totals. For the 87-row hierarchical regression fixture, the raw diagnostic total is `$749,950.00` while the consolidated top-level total is `$248,750.00`. Existing document IDs, approved amounts, category IDs, and Budget Portal assignments are preserved; this repair changes calculation semantics only and does not rewrite production budget records.
+
+The Budgets page and Budget Portal present parent and child context with parent-limit, calculated-total, additive, unallocated, and overallocated indicators while monthly/yearly views use the same calculation engine. A transaction assigned to a leaf contributes to that leaf and each ancestor's displayed spending, but the consolidated organization spending total includes the transaction once.
+
 ## Verification
 
 The importer has unit coverage for standard lists, alternative headers, exact monetary parsing, missing context, fractional cents, monthly matrices, duplicate identity detection, legacy month semantics, exports, and reconciliation. Firestore emulator coverage includes month bounds, import-history shape, owner isolation, and legacy-field-preserving updates.
