@@ -39,7 +39,19 @@ Firestore creates remain strict. Updates may preserve pre-existing unknown legac
 
 ## Export and round trip
 
-Budget export includes the stable budget ID, category path and ID, exact two-decimal amount, period, optional month, year, and allocation type. Export cells are protected against spreadsheet formula injection. An unchanged export reimports to the same budget identities without creating duplicates.
+Budget export includes the stable budget ID, category path and ID, exact two-decimal amount, period, optional month, year, allocation type, monthly equivalent, yearly equivalent, and original allocation basis. Export cells are protected against spreadsheet formula injection. An unchanged export reimports to the same budget identities without creating duplicates.
+
+## Unified monthly and yearly views
+
+The stored budget document remains authoritative in its original `period` and `amountMinor`. New or edited recurring monthly and yearly records also carry an optional `annualAmountMinor` anchor. Legacy records derive the same anchor at read time, so no migration is required. Switching the view never creates another budget document or rewrites the saved allocation.
+
+- A recurring monthly amount is multiplied by twelve for yearly views.
+- A yearly amount is split into twelve integer-cent monthly allocations for monthly views.
+- Remainder cents are assigned to the earliest months. For example, `$100,000.00` becomes four months of `$8,333.34` and eight months of `$8,333.33`, totaling exactly `$100,000.00`.
+- Month-specific allocations are summed across their actual months for yearly views and only the selected month is shown in monthly views.
+- If a category has month-specific, yearly, and recurring records together, month-specific records take precedence for that month; otherwise yearly records take precedence over recurring monthly records. The UI marks this as an overlapping-structure conflict instead of double-counting it.
+
+The Budgets page, Dashboard cards, reports, CSV review, and Budget Portal use the shared cent-based calculation utility. Actual spending is always taken from transactions in the selected month or calendar year; it is never multiplied or divided to approximate actuals. The selected Budgets-page basis is saved in the existing user settings document as `budgetViewBasis`.
 
 ## Verification
 

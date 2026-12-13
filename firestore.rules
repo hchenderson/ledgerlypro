@@ -296,13 +296,17 @@ service cloud.firestore {
 
     function validBudget(data, budgetId) {
       return data.keys().hasOnly([
-          'id', 'categoryId', 'amount', 'amountMinor', 'currency',
-          'period', 'year', 'month', 'isFavorite'
-        ])
+        'id', 'categoryId', 'amount', 'amountMinor', 'currency',
+        'annualAmountMinor', 'period', 'year', 'month', 'isFavorite'
+      ])
         && data.keys().hasAll(['id', 'categoryId', 'amount', 'period', 'year'])
         && validDocumentId(data, budgetId)
         && validText(data.categoryId, 500)
         && validUnsignedMoney(data)
+        && (!data.keys().hasAny(['annualAmountMinor'])
+          || (data.annualAmountMinor is int
+            && data.annualAmountMinor >= 0
+            && data.annualAmountMinor <= 9000000000000))
         && data.period in ['monthly', 'yearly']
         && data.year is int && data.year >= 1900 && data.year <= 2200
         && (!data.keys().hasAny(['month'])
@@ -317,13 +321,17 @@ service cloud.firestore {
         && validDocumentId(data, budgetId)
         && validText(data.categoryId, 500)
         && validUnsignedMoney(data)
+        && (!data.keys().hasAny(['annualAmountMinor'])
+          || (data.annualAmountMinor is int
+            && data.annualAmountMinor >= 0
+            && data.annualAmountMinor <= 9000000000000))
         && data.period in ['monthly', 'yearly']
         && data.year is int && data.year >= 1900 && data.year <= 2200
         && (!data.keys().hasAny(['month'])
           || (data.month is int && data.month >= 1 && data.month <= 12))
         && data.diff(previous).affectedKeys().hasOnly([
           'id', 'categoryId', 'amount', 'amountMinor', 'currency',
-          'period', 'year', 'month', 'isFavorite'
+          'annualAmountMinor', 'period', 'year', 'month', 'isFavorite'
         ]);
     }
 
@@ -583,7 +591,8 @@ service cloud.firestore {
           'budgetingMode', 'envelopeSettings', 'forecastSettings',
           'dashboardPreferences', 'reportingTimeZone', 'startingBalance',
           'accountSchemaVersion', 'categorySchemaVersion',
-          'dataSchemaVersion', 'primaryAccountId', 'uiLayout'
+          'dataSchemaVersion', 'primaryAccountId', 'uiLayout',
+          'budgetViewBasis'
         ];
     }
 
@@ -601,7 +610,9 @@ service cloud.firestore {
         && (!data.keys().hasAny(['reportingTimeZone'])
           || validText(data.reportingTimeZone, 100))
         && (!data.keys().hasAny(['uiLayout'])
-          || data.uiLayout in ['clarified', 'bookkeepers-desk', 'financial-brief']);
+          || data.uiLayout in ['clarified', 'bookkeepers-desk', 'financial-brief'])
+        && (!data.keys().hasAny(['budgetViewBasis'])
+          || data.budgetViewBasis in ['monthly', 'yearly']);
     }
 
     function validSettingsShape(data) {

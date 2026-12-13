@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import { useBudgets } from '@/hooks/use-budgets';
 import { useCategories } from '@/hooks/use-categories';
 import { useTransactionsForYears } from '@/hooks/use-transactions';
@@ -44,11 +44,14 @@ import { useComparison } from '@/hooks/use-comparison';
 import { EnvelopePlan } from '@/components/envelopes/envelope-plan';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ExportBudgetsButton, ImportBudgetsDialog } from '@/components/import-budgets-dialog';
+import { budgetAnnualMinor, convertBudgetBasisMinor, type BudgetViewBasis } from '@/lib/budget-calculations';
+import { minorToMajor, parseMoneyToMinor } from '@/lib/money';
 
 const budgetFormSchema = z.object({
   categoryId: z.string().min(1, 'Please select a category.'),
   amount: z.coerce.number().positive('Amount must be a positive number.'),
   period: z.enum(['monthly', 'yearly']),
+  annualAmountMinor: z.number().int().nonnegative().optional(),
 });
 
 type BudgetFormValues = z.infer<typeof budgetFormSchema>;
@@ -97,6 +100,7 @@ function BudgetDialog({ budget, onSave, children, isReadOnly }: { budget?: Budge
   const { budgets } = useBudgets();
   const { activeYear } = useAuth();
   const { toast } = useToast();
+  const annualAnchorRef = useRef<number | undefined>(undefined);
 
   const form = useForm<BudgetFormValues>({
     resolver: zodResolver(budgetFormSchema),
@@ -104,10 +108,12 @@ function BudgetDialog({ budget, onSave, children, isReadOnly }: { budget?: Budge
       categoryId: budget.categoryId,
       amount: budget.amount,
       period: budget.period,
+      annualAmountMinor: budget.annualAmountMinor,
     } : {
       categoryId: '',
       amount: 0,
       period: 'monthly',
+      annualAmountMinor: undefined,
     }
   });
 
@@ -117,17 +123,43 @@ function BudgetDialog({ budget, onSave, children, isReadOnly }: { budget?: Budge
           categoryId: budget.categoryId,
           amount: budget.amount,
           period: budget.period,
+          annualAmountMinor: budget.annualAmountMinor,
         } : {
           categoryId: '',
           amount: 0,
           period: 'monthly',
+          annualAmountMinor: undefined,
         });
+        annualAnchorRef.current = budget ? budgetAnnualMinor(budget) : 0;
     }
   }, [isOpen, budget, form]);
 
+  const formatCurrency = (minor: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(minor / 100);
+  const watchedAmount = form.watch('amount');
+  const watchedPeriod = form.watch('period');
+  const displayedAnnualMinor = annualAnchorRef.current
+    ?? (Number.isFinite(Number(watchedAmount)) ? (watchedPeriod === 'yearly' ? Math.round(Number(watchedAmount) * 100) : Math.round(Number(watchedAmount) * 1200)) : 0);
+  const displayedMonthlyMinor = Math.floor(displayedAnnualMinor / 12);
+
+  const handlePeriodChange = (nextPeriod: BudgetViewBasis) => {
+    const currentPeriod = form.getValues('period');
+    if (currentPeriod === nextPeriod) return;
+    const currentAmountMinor = parseMoneyToMinor(String(form.getValues('amount')));
+    const converted = convertBudgetBasisMinor(
+      currentAmountMinor,
+      currentPeriod,
+      nextPeriod,
+      annualAnchorRef.current,
+    );
+    annualAnchorRef.current = converted.annualAmountMinor;
+    form.setValue('period', nextPeriod, { shouldValidate: true });
+    form.setValue('amount', minorToMajor(converted.amountMinor), { shouldValidate: true });
+    form.setValue('annualAmountMinor', converted.annualAmountMinor);
+  };
+
   const onSubmit = (data: BudgetFormValues) => {
     if (isReadOnly) return;
-    onSave(data, budget?.id);
+    onSave({ ...data, annualAmountMinor: annualAnchorRef.current }, budget?.id);
     const categoryName = categories.find(c => c.id === data.categoryId)?.name || 'the';
     toast({
       title: budget ? 'Budget Updated' : 'Budget Created',
@@ -202,7 +234,7 @@ function BudgetDialog({ budget, onSave, children, isReadOnly }: { budget?: Budge
                 </FormItem>
               )}
             />
-            <FormField control={form.control} name="amount" render={({ field }) => (<FormItem><FormLabel>Budget Amount</FormLabel><FormControl><Input type="number" placeholder="e.g., 500" {...field} disabled={isReadOnly} /></FormControl><FormMessage /></FormItem>)} />
+            <FormField control={form.control} name="amount" render={({ field }) => (<FormItem><FormLabel>Budget Amount</FormLabel><FormControl><Input type="number" step="0.01" placeholder="e.g., 500" {...field} onChange={(event) => { field.onChange(event); const next = event.target.value; if (next.trim()) { try { const minor = parseMoneyToMinor(next); annualAnchorRef.current = form.getValues('period') === 'yearly' ? minor : minor * 12; form.setValue('annualAmountMinor', annualAnchorRef.current); } catch { /* validation displays the actionable form error */ } } }} disabled={isReadOnly} /></FormControl><p className="text-xs text-muted-foreground">Monthly equivalent: {formatCurrency(displayedMonthlyMinor)} · Yearly equivalent: {formatCurrency(displayedAnnualMinor)}. The original {watchedPeriod} basis is preserved.</p><FormMessage /></FormItem>)} />
             
             <FormField
               control={form.control}
@@ -212,10 +244,10 @@ function BudgetDialog({ budget, onSave, children, isReadOnly }: { budget?: Budge
                   <FormLabel>Period</FormLabel>
                   <FormControl>
                     <RadioGroup
-                      onValueChange={field.onChange}
-                      defaultValue={field.value}
+                      onValueChange={handlePeriodChange}
+                      value={field.value}
                       className="flex space-x-4"
-                      disabled={!!budget || isReadOnly}
+                      disabled={isReadOnly}
                     >
                       <FormItem className="flex items-center space-x-2">
                         <FormControl>
@@ -262,7 +294,7 @@ function CategoryBudgetsView() {
     categories,
     loading: categoriesLoading,
   } = useCategories();
-  const { activeYear } = useAuth();
+  const { activeYear, budgetViewBasis, setBudgetViewBasis } = useAuth();
   const { isComparing, comparisonYear } = useComparison();
   const {
     transactions: allTransactions,
@@ -293,8 +325,9 @@ function CategoryBudgetsView() {
       categories: categories,
       forDate: selectedDate,
       comparisonYear: comparisonYear,
+      viewBasis: budgetViewBasis,
     });
-  }, [getBudgetDetails, activeYearBudgets, comparisonYearBudgets, allTransactions, categories, selectedDate, comparisonYear]);
+  }, [getBudgetDetails, activeYearBudgets, comparisonYearBudgets, allTransactions, categories, selectedDate, comparisonYear, budgetViewBasis]);
 
   const [order, setOrder] = useState<string[]>([]);
   const [draggedItem, setDraggedItem] = useState<{item: any, index: number} | null>(null);
@@ -411,7 +444,13 @@ function CategoryBudgetsView() {
 
        <Card>
             <CardHeader className="flex flex-col items-stretch gap-4 sm:flex-row sm:items-center sm:justify-between">
-                <CardTitle className="text-center sm:text-left">Viewing Budgets For</CardTitle>
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
+                  <CardTitle className="text-center sm:text-left">Viewing Budgets For</CardTitle>
+                  <RadioGroup value={budgetViewBasis} onValueChange={(value) => { if (value === 'monthly' || value === 'yearly') void setBudgetViewBasis(value); }} className="grid grid-cols-2 rounded-lg border p-1" aria-label="Budget allocation view">
+                    <label className={cn("cursor-pointer rounded-md px-3 py-2 text-center text-sm", budgetViewBasis === 'monthly' && "bg-primary text-primary-foreground")}><RadioGroupItem value="monthly" className="sr-only" />Monthly</label>
+                    <label className={cn("cursor-pointer rounded-md px-3 py-2 text-center text-sm", budgetViewBasis === 'yearly' && "bg-primary text-primary-foreground")}><RadioGroupItem value="yearly" className="sr-only" />Yearly</label>
+                  </RadioGroup>
+                </div>
                 <div className="grid grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center gap-2">
                     <Button
                       variant="outline"
@@ -422,7 +461,7 @@ function CategoryBudgetsView() {
                     >
                         <ChevronLeft className="h-4 w-4" />
                     </Button>
-                    <span className="min-w-0 text-center text-lg font-semibold">{format(selectedDate, "MMMM yyyy")}</span>
+                    <span className="min-w-0 text-center text-lg font-semibold">{budgetViewBasis === 'yearly' ? activeYear : format(selectedDate, "MMMM yyyy")}</span>
                     <Button
                       variant="outline"
                       size="icon"
@@ -469,7 +508,7 @@ function CategoryBudgetsView() {
                         <div className="min-w-0">
                             <CardTitle className="break-words">{budget.categoryName}</CardTitle>
                             <CardDescription>
-                                {new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(budget.amount)} / {budget.period === 'yearly' ? 'year' : 'month'}
+                                {new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(budget.amount)} / {budgetViewBasis === 'yearly' ? 'year' : 'month'}{budget.allocationConflict ? ' · overlapping structures resolved' : ''}
                             </CardDescription>
                         </div>
                         <div className="flex flex-wrap items-center gap-1">
@@ -488,7 +527,7 @@ function CategoryBudgetsView() {
                                   variant="ghost"
                                   size="icon"
                                   className="h-11 w-11 md:h-10 md:w-10"
-                                  disabled={isReadOnly}
+                                  disabled={isReadOnly || (budget.sourceBudgetIds?.length ?? 0) > 1}
                                   aria-label={`Edit ${budget.categoryName} budget`}
                                 >
                                   <Edit className="h-4 w-4"/>
@@ -540,7 +579,7 @@ function CategoryBudgetsView() {
                     <Progress value={budget.progress} className={budget.progress > 100 ? '[&>div]:bg-destructive' : ''} />
                     <div className="flex flex-wrap justify-between gap-2 text-sm">
                         <span className="font-medium">
-                        {new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(budget.amount)} Goal
+                        {new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(budget.amount)} {budgetViewBasis === 'yearly' ? 'Yearly' : 'Monthly'} goal
                         </span>
                         <span className={`font-medium ${budget.remaining < 0 ? 'text-destructive' : 'text-muted-foreground'}`}>
                         {new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(budget.remaining)} {budget.remaining >= 0 ? 'left' : 'over'}
@@ -550,7 +589,7 @@ function CategoryBudgetsView() {
                     {isComparing && budget.deltas && (
                          <ComparisonCard
                             deltas={budget.deltas}
-                            comparisonPeriod={budget.period === 'yearly' ? 'Year' : format(selectedDate, 'MMMM')}
+                            comparisonPeriod={budgetViewBasis === 'yearly' ? 'Year' : format(selectedDate, 'MMMM')}
                         />
                     )}
                 </CardContent>

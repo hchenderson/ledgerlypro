@@ -29,6 +29,7 @@ export type BudgetPortalBudgetSummary = {
 
 export type BudgetPortalSummaryResponse = {
   viewer: { displayName: string | null };
+  viewBasis?: "monthly" | "yearly";
   budgets: BudgetPortalBudgetSummary[];
   unavailableAssignments: number;
   freshness: BudgetPortalFreshness;

@@ -13,6 +13,10 @@ import {
 import type { Budget, Category, Transaction } from "@/types";
 import { minorToMajor, moneyMinor } from "@/lib/money";
 import { ledgerDateToDate, transactionLedgerDate } from "@/lib/ledger-date";
+import {
+  aggregateBudgetsForView,
+  type BudgetViewBasis,
+} from "@/lib/budget-calculations";
 
 export interface BudgetDetails extends Budget {
   categoryName: string;
@@ -24,6 +28,9 @@ export interface BudgetDetails extends Budget {
     spent: number;
     remaining: number;
   } | null;
+  allocationBasis?: BudgetViewBasis;
+  sourceBudgetIds?: string[];
+  allocationConflict?: boolean;
 }
 
 export interface GetBudgetDetailsParams {
@@ -34,6 +41,7 @@ export interface GetBudgetDetailsParams {
   categories: Category[];
   forDate: Date;
   comparisonYear?: number;
+  viewBasis?: BudgetViewBasis;
 }
 
 /**
@@ -53,6 +61,7 @@ export function calculateBudgetDetails(
     categories,
     forDate,
     comparisonYear,
+    viewBasis,
   }: GetBudgetDetailsParams,
   firstYear: number,
 ): BudgetDetails[] {
@@ -133,8 +142,25 @@ export function calculateBudgetDetails(
         0,
       );
 
-  return relevantBudgets.map((budget) => {
-    const budgetAmount = minorToMajor(moneyMinor(budget));
+  const viewAllocations = viewBasis
+    ? aggregateBudgetsForView(relevantBudgets, viewBasis, forDate.getMonth() + 1)
+    : relevantBudgets.map((budget) => ({
+      budget,
+      amountMinor: moneyMinor(budget),
+      sourceBudgetIds: [budget.id],
+      conflict: false,
+    }));
+  const comparisonAllocations = viewBasis
+    ? aggregateBudgetsForView(comparisonBudgets.filter((budget) => budget.year === comparisonYear), viewBasis, forDate.getMonth() + 1)
+    : comparisonBudgets.map((budget) => ({
+      budget,
+      amountMinor: moneyMinor(budget),
+      sourceBudgetIds: [budget.id],
+      conflict: false,
+    }));
+
+  return viewAllocations.map(({ budget, amountMinor, sourceBudgetIds, conflict }) => {
+    const budgetAmount = minorToMajor(amountMinor);
     const categoryResult = findCategoryWithPathById(
       budget.categoryId,
       categories,
@@ -157,13 +183,11 @@ export function calculateBudgetDetails(
 
     let deltas: BudgetDetails["deltas"] = null;
     if (comparisonYear && comparisonBudgets.length > 0) {
-      const comparisonBudget = comparisonBudgets.find(
-        (candidate) =>
-          candidate.categoryId === budget.categoryId &&
-          candidate.period === budget.period &&
-          candidate.month === budget.month,
+      const comparisonAllocation = comparisonAllocations.find(
+        (candidate) => candidate.budget.categoryId === budget.categoryId,
       );
-      if (comparisonBudget) {
+      if (comparisonAllocation) {
+        const comparisonBudget = comparisonAllocation.budget;
         const comparisonDate = new Date(
           comparisonYear,
           forDate.getMonth(),
@@ -177,10 +201,10 @@ export function calculateBudgetDetails(
           comparisonYear,
         );
         deltas = {
-          amount: budgetAmount - minorToMajor(moneyMinor(comparisonBudget)),
+          amount: budgetAmount - minorToMajor(comparisonAllocation.amountMinor),
           spent: spent - comparisonSpent,
           remaining:
-            remaining - (minorToMajor(moneyMinor(comparisonBudget)) - comparisonSpent),
+            remaining - (minorToMajor(comparisonAllocation.amountMinor) - comparisonSpent),
         };
       }
     }
@@ -188,6 +212,8 @@ export function calculateBudgetDetails(
     return {
       ...budget,
       amount: budgetAmount,
+      amountMinor,
+      ...(viewBasis ? { allocationBasis: viewBasis, sourceBudgetIds, allocationConflict: conflict } : {}),
       categoryName,
       spent,
       remaining,
