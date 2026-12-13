@@ -326,6 +326,8 @@ export type Budget = {
   categoryId: string;
   amount: number;
   amountMinor?: number;
+  /** Canonical annual allocation anchor for basis conversions. */
+  annualAmountMinor?: number;
   currency?: "USD";
   period: "monthly" | "yearly";
   year: number;

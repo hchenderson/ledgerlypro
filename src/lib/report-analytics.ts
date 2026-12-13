@@ -8,7 +8,6 @@ import {
   endOfYear,
   format,
   getDaysInMonth,
-  getDaysInYear,
   isAfter,
   max,
   min,
@@ -47,6 +46,8 @@ import {
   sourceTransactionId,
 } from "@/lib/transaction-allocations";
 import { ledgerDateToDate, transactionLedgerDate } from "@/lib/ledger-date";
+import { aggregateBudgetsForView, budgetAnnualMinor, budgetMonthlyMinor } from "@/lib/budget-calculations";
+import { minorToMajor } from "@/lib/money";
 
 export type ReportComparisonMode =
   | "none"
@@ -612,13 +613,6 @@ function proratedBudgetAmount(budget: Budget, range: FinancialDateRange) {
   };
   const overlap = overlapRange(range, yearRange);
   if (!overlap) return 0;
-  if (budget.period === "yearly") {
-    return (
-      budget.amount *
-      ((differenceInCalendarDays(overlap.to, overlap.from) + 1) /
-        getDaysInYear(overlap.from))
-    );
-  }
   let amount = 0;
   let cursor = startOfMonth(overlap.from);
   while (!isAfter(cursor, overlap.to)) {
@@ -627,16 +621,23 @@ function proratedBudgetAmount(budget: Budget, range: FinancialDateRange) {
       to: endOfMonth(cursor),
     });
     if (monthOverlap) {
-      if (budget.month !== undefined && cursor.getMonth() + 1 !== budget.month) {
+      if (budget.period === "monthly" && budget.month !== undefined && cursor.getMonth() + 1 !== budget.month) {
         cursor = startOfMonth(addDays(endOfMonth(cursor), 1));
         continue;
       }
-      amount +=
-        budget.amount *
+      const monthlyMinor = budgetMonthlyMinor(budget, cursor.getMonth() + 1);
+      amount += minorToMajor(monthlyMinor) *
         ((differenceInCalendarDays(monthOverlap.to, monthOverlap.from) + 1) /
           getDaysInMonth(cursor));
     }
     cursor = startOfMonth(addDays(endOfMonth(cursor), 1));
+  }
+  // A complete calendar year must reconcile exactly to the authoritative
+  // annual cents, rather than to twelve independently rounded fractions.
+  if (budget.period === "yearly"
+    && overlap.from.getTime() === yearRange.from.getTime()
+    && overlap.to.getTime() === yearRange.to.getTime()) {
+    return minorToMajor(budgetAnnualMinor(budget));
   }
   return amount;
 }
@@ -659,7 +660,19 @@ export function computeReportBudgets(
   const includedCategoryKeys = new Set(filters?.includedCategoryKeys ?? []);
   const excludedCategoryKeys = new Set(filters?.excludedCategoryKeys ?? []);
   const expensesIncluded = filters?.transactionTypes.includes("expense") ?? true;
-  const applicableBudgets = budgets
+  const isFullCalendarYear = range.from.getFullYear() === range.to.getFullYear()
+    && range.from.getMonth() === 0
+    && range.from.getDate() === 1
+    && range.to.getMonth() === 11
+    && range.to.getDate() === 31;
+  const isSingleCalendarMonth = range.from.getFullYear() === range.to.getFullYear()
+    && range.from.getMonth() === range.to.getMonth();
+  const resolvedBudgets = isFullCalendarYear
+    ? aggregateBudgetsForView(budgets.filter((budget) => budget.year === range.from.getFullYear()), "yearly", 1).map((allocation) => allocation.budget)
+    : isSingleCalendarMonth
+      ? aggregateBudgetsForView(budgets.filter((budget) => budget.year === range.from.getFullYear()), "monthly", range.from.getMonth() + 1).map((allocation) => allocation.budget)
+      : budgets;
+  const applicableBudgets = resolvedBudgets
     .map((budget) => {
       if (!expensesIncluded) return null;
       const budgetAmount = proratedBudgetAmount(budget, range);

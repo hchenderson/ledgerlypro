@@ -123,6 +123,7 @@ export default function DashboardPage() {
     activeYear,
     dashboardPreferences,
     uiLayout,
+    budgetViewBasis,
   } = useAuth();
   const forecast = useForwardForecast(90);
   const {
@@ -208,8 +209,9 @@ export default function DashboardPage() {
       transactions: transactions,
       categories: categories,
       forDate: new Date(activeYear, new Date().getMonth(), 1),
+      viewBasis: budgetViewBasis,
     }).filter(b => b.isFavorite);
-  }, [getBudgetDetails, budgets, activeYear, transactions, categories]);
+  }, [getBudgetDetails, budgets, activeYear, transactions, categories, budgetViewBasis]);
 
   const lastUpdatedDate = useMemo(() => {
     const latestFinalized = transactions.find(isTransactionFinalized);

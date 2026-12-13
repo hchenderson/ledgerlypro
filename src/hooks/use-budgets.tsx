@@ -28,7 +28,7 @@ import {
   userCollectionRef,
 } from "@/hooks/use-firestore-user-collection";
 import { chunkArray } from "@/lib/batching";
-import { canonicalMoneyFields } from "@/lib/money";
+import { parseMoneyToMinor } from "@/lib/money";
 import { ledgerDateToDate, transactionLedgerDate } from "@/lib/ledger-date";
 import {
   calculateBudgetDetails,
@@ -41,6 +41,10 @@ import {
 } from "@/lib/category-tree";
 import { db } from "@/lib/firebase";
 import type { Budget, Transaction } from "@/types";
+import {
+  budgetAnnualMinor,
+  canonicalBudgetAllocationFields,
+} from "@/lib/budget-calculations";
 import {
   budgetImportDocumentId,
   budgetImportRowsToWrite,
@@ -226,9 +230,10 @@ export function BudgetsProvider({
     async (budget: Omit<Budget, "id">) => {
       if (!collectionRef) return;
       const newDocumentRef = doc(collectionRef);
+      const amountMinor = parseMoneyToMinor(budget.amount);
       await setDoc(newDocumentRef, {
         ...budget,
-        ...canonicalMoneyFields(budget.amount),
+        ...canonicalBudgetAllocationFields(amountMinor, budget.period, budget.month, budget.annualAmountMinor),
         id: newDocumentRef.id,
       });
     },
@@ -241,12 +246,28 @@ export function BudgetsProvider({
       values: Partial<Omit<Budget, "id">>,
     ) => {
       if (!collectionRef) return;
+      const current = budgets.find((budget) => budget.id === id);
+      const nextPeriod = values.period ?? current?.period;
+      const amountMinor = values.amount !== undefined
+        ? parseMoneyToMinor(values.amount)
+        : undefined;
+      const periodChanged = current && nextPeriod && nextPeriod !== current.period;
+      const annualAnchor = periodChanged && current
+        ? budgetAnnualMinor(current)
+        : nextPeriod === "yearly" && amountMinor !== undefined
+          ? amountMinor
+          : nextPeriod === "monthly" && values.month === undefined && amountMinor !== undefined
+            ? amountMinor * 12
+            : current?.annualAmountMinor;
+      const nextMonth = nextPeriod === "yearly" ? undefined : values.month ?? current?.month;
       await setDoc(doc(collectionRef, id), {
         ...values,
-        ...(values.amount !== undefined ? canonicalMoneyFields(values.amount) : {}),
+        ...(amountMinor !== undefined && nextPeriod
+          ? canonicalBudgetAllocationFields(amountMinor, nextPeriod, nextMonth, annualAnchor)
+          : {}),
       }, { merge: true });
     },
-    [collectionRef],
+    [budgets, collectionRef],
   );
 
   const importBudgets = useCallback(

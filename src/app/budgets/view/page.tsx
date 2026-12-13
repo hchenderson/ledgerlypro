@@ -33,6 +33,7 @@ export default function BudgetPortalPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [sessionReady, setSessionReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [viewBasis, setViewBasis] = useState<"monthly" | "yearly">("monthly");
   const requestInFlight = useRef(false);
 
   const refresh = useCallback(async (manual = false) => {
@@ -41,7 +42,7 @@ export default function BudgetPortalPage() {
     if (manual) setRefreshing(true);
     setError(null);
     try {
-      const response = await authenticatedBudgetPortalFetch("/api/budget-portal/summary", { cache: "no-store" });
+      const response = await authenticatedBudgetPortalFetch(`/api/budget-portal/summary?basis=${viewBasis}`, { cache: "no-store" });
       const data = await response.json() as BudgetPortalSummaryResponse & { error?: string };
       if (!response.ok) {
         if (response.status === 401) {
@@ -58,7 +59,7 @@ export default function BudgetPortalPage() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [viewBasis]);
 
   useEffect(() => {
     let unsubscribe = () => {};
@@ -118,6 +119,10 @@ export default function BudgetPortalPage() {
           <p className="text-sm font-medium text-primary">Read-only Budget Portal</p>
           <h1 className="mt-1 font-headline text-2xl font-bold sm:text-3xl">{summary.viewer.displayName ? `${summary.viewer.displayName}'s budgets` : "Your assigned budgets"}</h1>
           <p className="mt-2 text-sm text-muted-foreground">Recorded spending reflects finalized ledger activity. You cannot view transactions or change financial data here.</p>
+        </div>
+
+        <div className="flex w-fit rounded-lg border bg-card p-1" role="group" aria-label="Budget view basis">
+          {(["monthly", "yearly"] as const).map((basis) => <Button key={basis} variant={viewBasis === basis ? "default" : "ghost"} size="sm" className="min-h-10" onClick={() => setViewBasis(basis)}>{basis === "monthly" ? "Monthly" : "Yearly"}</Button>)}
         </div>
 
         {error ? <Alert variant="destructive"><AlertCircle className="h-4 w-4" /><AlertTitle>Refresh failed</AlertTitle><AlertDescription>{error} The last loaded figures remain visible.</AlertDescription></Alert> : null}

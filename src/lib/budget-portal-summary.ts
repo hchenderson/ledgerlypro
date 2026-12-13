@@ -10,9 +10,9 @@ import {
 } from "@/lib/category-tree";
 import {
   financialReportingTransactions,
-  financialTransactionAmount,
 } from "@/lib/financial-summary";
 import { adminDb } from "@/lib/firebaseAdmin";
+import { signedMoneyMinor } from "@/lib/money";
 import {
   DEFAULT_REPORTING_TIME_ZONE,
   isValidReportingTimeZone,
@@ -20,13 +20,13 @@ import {
   todayLedgerDate,
   transactionLedgerDate,
 } from "@/lib/ledger-date";
-import { moneyMinor } from "@/lib/money";
 import type {
   BudgetPortalBudgetSummary,
   BudgetPortalFreshness,
   BudgetPortalSummaryResponse,
 } from "@/lib/budget-portal-types";
 import type { Budget, Category, PlaidItem, Transaction } from "@/types";
+import { aggregateBudgetsForView, type BudgetViewBasis } from "@/lib/budget-calculations";
 
 function asIso(value: unknown): string | null {
   if (value instanceof Timestamp) return value.toDate().toISOString();
@@ -49,6 +49,8 @@ export function calculatePortalBudgetSummaries({
   assignedBudgetIds,
   reportingTimeZone,
   now = new Date(),
+  viewBasis,
+  selectedMonth,
 }: {
   budgets: Budget[];
   transactions: Transaction[];
@@ -56,12 +58,19 @@ export function calculatePortalBudgetSummaries({
   assignedBudgetIds: string[];
   reportingTimeZone: string;
   now?: Date;
+  viewBasis?: BudgetViewBasis;
+  selectedMonth?: number;
 }): { budgets: BudgetPortalBudgetSummary[]; unavailableAssignments: number } {
   const assigned = new Set(assignedBudgetIds);
   const available = budgets.filter((budget) => assigned.has(budget.id));
   const today = todayLedgerDate(now, reportingTimeZone);
+  const [, todayMonth] = today.split("-").map(Number);
+  const month = selectedMonth ?? todayMonth;
   const reportingLines = financialReportingTransactions(transactions);
-  const summaries = available.map((budget) => {
+  const allocations = viewBasis
+    ? aggregateBudgetsForView(available, viewBasis, month)
+    : available.map((budget) => ({ budget, amountMinor: budget.amountMinor ?? Math.round(budget.amount * 100), sourceBudgetIds: [budget.id], conflict: false }));
+  const summaries = allocations.map(({ budget, amountMinor: allocatedMinor }) => {
     const forDate = budgetDate(budget, today);
     const detail = calculateBudgetDetails({
       activeBudgets: [budget],
@@ -88,10 +97,13 @@ export function calculatePortalBudgetSummaries({
       const key = transaction.categoryId ?? `name:${normalizeCategoryName(transaction.category)}`;
       const name = transaction.category || "Uncategorized";
       const current = grouped.get(key) ?? { categoryId: transaction.categoryId ?? null, name, spendingMinor: 0 };
-      current.spendingMinor += Math.round(financialTransactionAmount(transaction) * 100);
+      const transactionMinor = signedMoneyMinor(transaction);
+      current.spendingMinor += transaction.refundOfTransactionId && transaction.refundStatus === "confirmed"
+        ? -transactionMinor
+        : transactionMinor;
       grouped.set(key, current);
     }
-    const budgetedMinor = moneyMinor(budget);
+    const budgetedMinor = allocatedMinor;
     const spendingMinor = Math.round((detail?.spent ?? 0) * 100);
     const remainingMinor = budgetedMinor - spendingMinor;
     const overlapsOtherAssignedBudget = available.some((other) => {
@@ -104,9 +116,9 @@ export function calculatePortalBudgetSummaries({
     return {
       id: budget.id,
       name: detail?.categoryName ?? categoryResult?.path.map((item) => item.name).join(" > ") ?? "Unavailable budget",
-      period: budget.period,
-      ...(budget.month === undefined ? {} : { month: budget.month }),
-      periodLabel: budget.period === "yearly"
+      period: viewBasis ?? budget.period,
+      ...((viewBasis ?? budget.period) === "monthly" ? { month } : {}),
+      periodLabel: (viewBasis ?? budget.period) === "yearly"
         ? String(year)
         : new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" }).format(
             new Date(Date.UTC(year, month, 1)),
@@ -150,11 +162,15 @@ export async function buildBudgetPortalSummary({
   budgetIds,
   displayName,
   now = new Date(),
+  viewBasis,
+  selectedMonth,
 }: {
   ownerUid: string;
   budgetIds: string[];
   displayName: string | null;
   now?: Date;
+  viewBasis?: BudgetViewBasis;
+  selectedMonth?: number;
 }): Promise<BudgetPortalSummaryResponse> {
   if (!adminDb) throw new Error("Firebase Admin SDK is not initialized.");
   const user = adminDb.collection("users").doc(ownerUid);
@@ -178,11 +194,14 @@ export async function buildBudgetPortalSummary({
     assignedBudgetIds: budgetIds,
     reportingTimeZone,
     now,
+    viewBasis,
+    selectedMonth,
   });
   const portalSettings = portalSettingsSnapshot.data();
   const reviewedThrough = typeof portalSettings?.reviewedThrough === "string" ? portalSettings.reviewedThrough : null;
   return {
     viewer: { displayName },
+    ...(viewBasis ? { viewBasis } : {}),
     ...calculation,
     freshness: freshnessFor(
       plaidSnapshot.docs.map((document) => ({ ...document.data(), id: document.id }) as PlaidItem),

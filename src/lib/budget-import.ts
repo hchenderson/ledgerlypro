@@ -4,6 +4,11 @@ import {
 } from "@/lib/category-selector";
 import { buildCategoryPathLabel } from "@/lib/category-tree";
 import { minorToMajor, moneyMinor, parseMoneyToMinor } from "@/lib/money";
+import {
+  budgetAnnualMinor,
+  budgetMonthlyMinor,
+  canonicalBudgetAllocationFields,
+} from "@/lib/budget-calculations";
 import type { Budget, Category } from "@/types";
 
 export type BudgetImportMode = "create-only" | "update-only" | "create-and-update";
@@ -314,9 +319,7 @@ function rowBudget(row: BudgetImportRow, existing?: Budget): Omit<Budget, "id"> 
   if (!row.categoryId || row.amountMinor === undefined || !row.period || !row.year) return undefined;
   return {
     categoryId: row.categoryId,
-    amount: minorToMajor(row.amountMinor),
-    amountMinor: row.amountMinor,
-    currency: "USD",
+    ...canonicalBudgetAllocationFields(row.amountMinor, row.period, row.month),
     period: row.period,
     year: row.year,
     ...(row.month === undefined ? {} : { month: row.month }),
@@ -340,7 +343,13 @@ export function planBudgetImport(
     const identityKey = budgetIdentityKey({ categoryId: row.categoryId, period: row.period, year: row.year, month: row.month });
     if (seen.has(identityKey)) return { ...row, status: "duplicate", message: "This budget identity appears more than once in the import.", identityKey };
     seen.add(identityKey);
-    const existingBudget = existingByIdentity.get(identityKey);
+    const exactExistingBudget = existingByIdentity.get(identityKey);
+    const equivalentExistingBudget = exactExistingBudget ?? existingBudgets.find((candidate) => {
+      if (candidate.categoryId !== row.categoryId || candidate.year !== row.year || row.month !== undefined || candidate.month !== undefined) return false;
+      const incomingAnnual = row.period === "yearly" ? row.amountMinor! : row.amountMinor! * 12;
+      return budgetAnnualMinor(candidate) === incomingAnnual;
+    });
+    const existingBudget = equivalentExistingBudget;
     const budget = rowBudget(row, existingBudget);
     if (!budget) return { ...row, status: "invalid", message: "The row cannot be represented by Ledgerly's budget schema.", identityKey };
     if (!existingBudget) {
@@ -348,8 +357,10 @@ export function planBudgetImport(
         ? { ...row, status: "unmatched", message: "No existing budget matches this category, period, and year.", identityKey, budget }
         : { ...row, status: "new", identityKey, budget };
     }
-    if (moneyMinor(existingBudget) === row.amountMinor) {
-      return { ...row, status: "unchanged", existingBudget, identityKey, budget };
+    const incomingAnnual = row.period === "yearly" ? row.amountMinor : row.amountMinor * 12;
+    const equivalentAmount = budgetAnnualMinor(existingBudget) === incomingAnnual;
+    if (moneyMinor(existingBudget) === row.amountMinor || equivalentAmount) {
+      return { ...row, status: "unchanged", existingBudget, identityKey, budget, message: equivalentExistingBudget && !exactExistingBudget ? "Equivalent monthly/yearly allocation already exists; no duplicate will be created." : undefined };
     }
     return mode === "create-only"
       ? { ...row, status: "conflict", message: "An existing budget has a different allocation.", existingBudget, identityKey, budget }
@@ -398,7 +409,7 @@ function csvCell(value: string | number): string {
 }
 
 export function exportBudgetsCsv(budgets: Budget[], categories: Category[]): string {
-  const header = ["Budget ID", "Category Path", "Category ID", "Amount", "Period", "Month", "Year", "Allocation Type"];
+  const header = ["Budget ID", "Category Path", "Category ID", "Amount", "Period", "Month", "Year", "Allocation Type", "Monthly Equivalent", "Yearly Equivalent", "Original Basis"];
   const rows = budgets.map((budget) => [
     budget.id,
     buildCategoryPathLabel(budget.categoryId, categories) ?? "Unknown Category",
@@ -408,6 +419,9 @@ export function exportBudgetsCsv(budgets: Budget[], categories: Category[]): str
     budget.month ?? "",
     budget.year,
     budget.month === undefined ? "independent" : "independent",
+    minorToMajor(budgetMonthlyMinor(budget, budget.month ?? 1)).toFixed(2),
+    minorToMajor(budgetAnnualMinor(budget)).toFixed(2),
+    budget.period,
   ]);
   return [header, ...rows].map((row) => row.map(csvCell).join(",")).join("\n") + "\n";
 }

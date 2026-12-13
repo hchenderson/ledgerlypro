@@ -449,6 +449,7 @@ describe("collection-specific contracts", () => {
       budgetingMode: "hybrid",
       reportingTimeZone: "America/New_York",
       uiLayout: "financial-brief",
+      budgetViewBasis: "yearly",
       envelopeSettings: { minimumOperatingBalance: 500, fundingSuggestions: true },
     }));
     await assertFails(setDoc(doc(alice, `users/${ALICE}/settings/main`), { activeYear: "2026" }));
@@ -521,7 +522,7 @@ describe("collection-specific contracts", () => {
     const alice = environment.authenticatedContext(ALICE).firestore();
     await assertSucceeds(updateDoc(
       doc(alice, `users/${ALICE}/budgets/legacy`),
-      { amount: 125, amountMinor: 12500, currency: "USD" },
+      { amount: 125, amountMinor: 12500, annualAmountMinor: 12500, currency: "USD" },
     ));
     await assertFails(updateDoc(
       doc(alice, `users/${ALICE}/budgets/legacy`),

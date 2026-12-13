@@ -8,6 +8,10 @@ import { adminDb } from "@/lib/firebaseAdmin";
 
 export async function GET(request: Request) {
   try {
+    const url = new URL(request.url);
+    const viewBasis = url.searchParams.get("basis") === "yearly" ? "yearly" : "monthly";
+    const parsedMonth = Number(url.searchParams.get("month"));
+    const selectedMonth = Number.isInteger(parsedMonth) && parsedMonth >= 1 && parsedMonth <= 12 ? parsedMonth : undefined;
     const viewer = await requireBudgetViewer(request);
     const results = await Promise.all(viewer.grants.map(async (grant) => ({
       grant,
@@ -15,11 +19,14 @@ export async function GET(request: Request) {
         ownerUid: grant.ownerUid,
         budgetIds: grant.budgetIds,
         displayName: grant.displayName,
+        viewBasis,
+        selectedMonth,
       }),
     })));
     const primary = results[0].summary;
     const combined = {
       ...primary,
+      viewBasis,
       budgets: results.flatMap(({ grant, summary }) => summary.budgets.map((budget) => ({ ...budget, id: `${grant.id}:${budget.id}` }))),
       unavailableAssignments: results.reduce((total, item) => total + item.summary.unavailableAssignments, 0),
       notice: results.some((item) => item.summary.notice) ? "Some budget cards overlap by category. Each card is accurate on its own; do not add overlapping cards together." : null,
