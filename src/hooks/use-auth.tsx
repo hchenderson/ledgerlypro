@@ -19,6 +19,11 @@ import {
   type LedgerlyLayout,
 } from '@/lib/ui-layout';
 import type { BudgetViewBasis } from '@/lib/budget-calculations';
+import {
+  DEFAULT_BUDGET_TABLE_PREFERENCES,
+  normalizeBudgetTablePreferences,
+  type BudgetTablePreferences,
+} from '@/lib/budget-table-preferences';
 
 interface AuthContextType {
   user: User | null;
@@ -44,6 +49,8 @@ interface AuthContextType {
   setUiLayout: (layout: LedgerlyLayout) => Promise<void>;
   budgetViewBasis: BudgetViewBasis;
   setBudgetViewBasis: (basis: BudgetViewBasis) => Promise<void>;
+  budgetTablePreferences: BudgetTablePreferences;
+  setBudgetTablePreferences: (settings: Partial<BudgetTablePreferences>) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType>({ 
@@ -70,6 +77,8 @@ const AuthContext = createContext<AuthContextType>({
   setUiLayout: async () => {},
   budgetViewBasis: "monthly",
   setBudgetViewBasis: async () => {},
+  budgetTablePreferences: DEFAULT_BUDGET_TABLE_PREFERENCES,
+  setBudgetTablePreferences: async () => {},
 });
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -94,6 +103,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     DEFAULT_LEDGERLY_LAYOUT,
   );
   const [budgetViewBasis, setBudgetViewBasisState] = useState<BudgetViewBasis>("monthly");
+  const [budgetTablePreferences, setBudgetTablePreferencesState] = useState<BudgetTablePreferences>(DEFAULT_BUDGET_TABLE_PREFERENCES);
   const uiLayoutRef = useRef<LedgerlyLayout>(DEFAULT_LEDGERLY_LAYOUT);
   const uiLayoutSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const budgetViewSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
@@ -120,6 +130,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           reportingTimeZone: DEFAULT_REPORTING_TIME_ZONE,
           uiLayout: DEFAULT_LEDGERLY_LAYOUT,
           budgetViewBasis: "monthly" as BudgetViewBasis,
+          budgetTablePreferences: DEFAULT_BUDGET_TABLE_PREFERENCES,
         };
 
         if (userDoc.exists()) {
@@ -154,6 +165,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         uiLayoutRef.current = normalizedLayout;
         setUiLayoutState(normalizedLayout);
         setBudgetViewBasisState(settingsData.budgetViewBasis === "yearly" ? "yearly" : "monthly");
+        setBudgetTablePreferencesState(normalizeBudgetTablePreferences(settingsData.budgetTablePreferences));
 
       } else {
         // No user, reset to defaults
@@ -172,6 +184,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         uiLayoutRef.current = DEFAULT_LEDGERLY_LAYOUT;
         setUiLayoutState(DEFAULT_LEDGERLY_LAYOUT);
         setBudgetViewBasisState("monthly");
+        setBudgetTablePreferencesState(DEFAULT_BUDGET_TABLE_PREFERENCES);
       }
       setLoading(false);
     });
@@ -286,6 +299,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     budgetViewSaveQueueRef.current = queuedSave.catch(() => undefined);
     await queuedSave;
   }, [user]);
+
+  const setBudgetTablePreferences = useCallback(async (settings: Partial<BudgetTablePreferences>) => {
+    const next = normalizeBudgetTablePreferences({ ...budgetTablePreferences, ...settings });
+    setBudgetTablePreferencesState(next);
+    if (user) {
+      await setDoc(doc(db, 'users', user.uid, 'settings', 'main'), { budgetTablePreferences: next }, { merge: true });
+    }
+  }, [budgetTablePreferences, user]);
   
    const setForecastSettings = useCallback(async (settings: Partial<ForecastSettings>) => {
     if (user) {
@@ -310,7 +331,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [user, forecastSettings]);
 
   return (
-    <AuthContext.Provider value={{ user, loading, onboardingComplete, setOnboardingComplete, showInstructions, setShowInstructions, activeYear, setActiveYear, firstYear, budgetingMode, setBudgetingMode, envelopeSettings, setEnvelopeSettings, forecastSettings, setForecastSettings, dashboardPreferences, setDashboardPreferences, reportingTimeZone, setReportingTimeZone, uiLayout, setUiLayout, budgetViewBasis, setBudgetViewBasis }}>
+    <AuthContext.Provider value={{ user, loading, onboardingComplete, setOnboardingComplete, showInstructions, setShowInstructions, activeYear, setActiveYear, firstYear, budgetingMode, setBudgetingMode, envelopeSettings, setEnvelopeSettings, forecastSettings, setForecastSettings, dashboardPreferences, setDashboardPreferences, reportingTimeZone, setReportingTimeZone, uiLayout, setUiLayout, budgetViewBasis, setBudgetViewBasis, budgetTablePreferences, setBudgetTablePreferences }}>
       {children}
     </AuthContext.Provider>
   );

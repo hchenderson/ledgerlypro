@@ -477,6 +477,11 @@ describe("collection-specific contracts", () => {
       reportingTimeZone: "America/New_York",
       uiLayout: "financial-brief",
       budgetViewBasis: "yearly",
+      budgetTablePreferences: {
+        expandedCategoryIds: ["building"],
+        visibleColumns: ["budgeted", "actual"],
+        density: "compact",
+      },
       envelopeSettings: { minimumOperatingBalance: 500, fundingSuggestions: true },
     }));
     await assertFails(setDoc(doc(alice, `users/${ALICE}/settings/main`), { activeYear: "2026" }));

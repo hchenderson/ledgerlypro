@@ -596,7 +596,7 @@ service cloud.firestore {
           'dashboardPreferences', 'reportingTimeZone', 'startingBalance',
           'accountSchemaVersion', 'categorySchemaVersion',
           'dataSchemaVersion', 'primaryAccountId', 'uiLayout',
-          'budgetViewBasis'
+          'budgetViewBasis', 'budgetTablePreferences'
         ];
     }
 
@@ -616,7 +616,13 @@ service cloud.firestore {
         && (!data.keys().hasAny(['uiLayout'])
           || data.uiLayout in ['clarified', 'bookkeepers-desk', 'financial-brief'])
         && (!data.keys().hasAny(['budgetViewBasis'])
-          || data.budgetViewBasis in ['monthly', 'yearly']);
+          || data.budgetViewBasis in ['monthly', 'yearly'])
+        && (!data.keys().hasAny(['budgetTablePreferences'])
+          || (data.budgetTablePreferences is map
+            && data.budgetTablePreferences.keys().hasOnly(['expandedCategoryIds', 'visibleColumns', 'density'])
+            && data.budgetTablePreferences.expandedCategoryIds is list
+            && data.budgetTablePreferences.visibleColumns is list
+            && data.budgetTablePreferences.density in ['compact', 'comfortable']));
     }
 
     function validSettingsShape(data) {

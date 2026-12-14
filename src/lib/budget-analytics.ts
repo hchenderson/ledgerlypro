@@ -45,6 +45,8 @@ export interface BudgetDetails extends Budget {
   directSpendingMinor?: number;
   descendantSpendingMinor?: number;
   totalSpendingMinor?: number;
+  effectiveAllocationMinor?: number;
+  remainingMinor?: number;
 }
 
 export interface GetBudgetDetailsParams {
