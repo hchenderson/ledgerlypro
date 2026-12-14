@@ -1,5 +1,6 @@
 export type BudgetPortalFreshness = {
   summaryUpdatedAt: string;
+  latestTransactionDate: string | null;
   bankActivitySyncedAt: string | null;
   bankCoverage: "current" | "stale" | "partial" | "failed" | "unknown";
   reviewedThrough: string | null;
@@ -28,11 +29,24 @@ export type BudgetPortalBudgetSummary = {
   rollupKind?: "calculated" | "parent-limit" | "additive" | "explicit";
   unallocatedMinor?: number;
   overallocatedMinor?: number;
+  monthBreakdown?: Array<{
+    month: string;
+    budgetedMinor: number;
+    spendingMinor: number;
+    remainingMinor: number;
+  }>;
 };
 
 export type BudgetPortalSummaryResponse = {
   viewer: { displayName: string | null };
   viewBasis?: "monthly" | "yearly";
+  period?: {
+    preset: string;
+    startMonth: string;
+    endMonth: string;
+    label: string;
+    months: Array<{ key: string; year: number; month: number }>;
+  };
   budgets: BudgetPortalBudgetSummary[];
   unavailableAssignments: number;
   freshness: BudgetPortalFreshness;

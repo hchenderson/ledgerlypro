@@ -214,6 +214,63 @@ export interface ReportBudgetSummary {
   rows: ReportBudgetRow[];
 }
 
+export type HierarchicalReportBudgetRow = ReportBudgetRow & {
+  depth: number;
+  hasChildren: boolean;
+  parentKey?: string;
+  calculatedParent?: boolean;
+};
+
+/** Builds a display tree without changing the consolidated budget totals. */
+export function buildHierarchicalReportBudgetRows(
+  rows: ReportBudgetRow[],
+): HierarchicalReportBudgetRow[] {
+  type Node = { key: string; name: string; depth: number; parentKey?: string; direct?: ReportBudgetRow; children: Node[] };
+  const roots: Node[] = [];
+  const byKey = new Map<string, Node>();
+  for (const row of rows.filter((item) => !item.isUnbudgeted)) {
+    const parts = row.categoryName.split(" > ").filter(Boolean);
+    let parent: Node | undefined;
+    parts.forEach((name, index) => {
+      const key = parts.slice(0, index + 1).join(" > ");
+      let node = byKey.get(key);
+      if (!node) {
+        node = { key, name, depth: index, parentKey: parent?.key, children: [] };
+        byKey.set(key, node);
+        if (parent) parent.children.push(node); else roots.push(node);
+      }
+      parent = node;
+    });
+    if (parent) parent.direct = row;
+  }
+  const flatten = (node: Node): HierarchicalReportBudgetRow[] => {
+    const direct = node.direct;
+    const childRows = node.children.flatMap(flatten);
+    const childBudget = childRows.reduce((sum, row) => sum + row.budget, 0);
+    const childActual = childRows.reduce((sum, row) => sum + row.actual, 0);
+    const budget = direct?.budget ?? childBudget;
+    const actual = direct?.subtreeActual ?? direct?.actual ?? childActual;
+    const row: HierarchicalReportBudgetRow = {
+      budgetId: direct?.budgetId ?? `calculated:${node.key}`,
+      categoryName: node.name,
+      budget,
+      actual,
+      subtreeActual: direct?.subtreeActual ?? actual,
+      remaining: budget - actual,
+      percentUsed: budget > 0 ? (actual / budget) * 100 : 0,
+      projected: direct?.projected ?? childRows.reduce((sum, item) => sum + item.projected, 0),
+      depth: node.depth,
+      hasChildren: node.children.length > 0,
+      parentKey: node.parentKey,
+      calculatedParent: !direct,
+    };
+    return [row, ...childRows];
+  };
+  const result = roots.flatMap(flatten);
+  const unbudgeted = rows.find((row) => row.isUnbudgeted);
+  return unbudgeted ? [...result, { ...unbudgeted, depth: 0, hasChildren: false }] : result;
+}
+
 export interface ReportAnalytics {
   transactions: Transaction[];
   financialTransactions: Transaction[];
