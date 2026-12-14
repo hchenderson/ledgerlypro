@@ -26,21 +26,19 @@ import type {
   BudgetPortalSummaryResponse,
 } from "@/lib/budget-portal-types";
 import type { Budget, Category, PlaidItem, Transaction } from "@/types";
-import { aggregateBudgetsForView, type BudgetViewBasis } from "@/lib/budget-calculations";
+import { budgetMonthlyMinor, type BudgetViewBasis } from "@/lib/budget-calculations";
 import { calculateHierarchicalBudgetRollup } from "@/lib/hierarchical-budget";
+import { latestTransactionDateForCategoryScope } from "@/lib/financial-freshness";
+import {
+  reportingPeriodForSelection,
+  type ReportingPeriod,
+  type ReportingPeriodPreset,
+} from "@/lib/reporting-period";
 
 function asIso(value: unknown): string | null {
   if (value instanceof Timestamp) return value.toDate().toISOString();
   if (typeof value === "string" && !Number.isNaN(Date.parse(value))) return value;
   return null;
-}
-
-function budgetDate(budget: Budget, today: string) {
-  const [, todayMonth] = today.split("-").map(Number);
-  const month = budget.month ?? todayMonth;
-  return ledgerDateToDate(
-    `${budget.year}-${String(month).padStart(2, "0")}-01`,
-  );
 }
 
 export function calculatePortalBudgetSummaries({
@@ -52,6 +50,7 @@ export function calculatePortalBudgetSummaries({
   now = new Date(),
   viewBasis,
   selectedMonth,
+  period,
 }: {
   budgets: Budget[];
   transactions: Transaction[];
@@ -61,6 +60,7 @@ export function calculatePortalBudgetSummaries({
   now?: Date;
   viewBasis?: BudgetViewBasis;
   selectedMonth?: number;
+  period?: ReportingPeriod;
 }): { budgets: BudgetPortalBudgetSummary[]; unavailableAssignments: number } {
   const assigned = new Set(assignedBudgetIds);
   const available = budgets.filter((budget) => assigned.has(budget.id));
@@ -68,33 +68,44 @@ export function calculatePortalBudgetSummaries({
   const [, todayMonth] = today.split("-").map(Number);
   const month = selectedMonth ?? todayMonth;
   const reportingLines = financialReportingTransactions(transactions);
-  const allocations = viewBasis
-    ? aggregateBudgetsForView(available, viewBasis, month)
-    : available.map((budget) => ({ budget, amountMinor: budget.amountMinor ?? Math.round(budget.amount * 100), sourceBudgetIds: [budget.id], conflict: false }));
-  const summaries = allocations.map(({ budget, amountMinor: allocatedMinor }) => {
-    const forDate = budgetDate(budget, today);
+  const selectedPeriod = period ?? reportingPeriodForSelection({ preset: "current-month", referenceDate: today });
+  const summaries = available.map((budget) => {
+    const budgetMonth = budget.month ?? month;
     const detail = calculateBudgetDetails({
       activeBudgets: [budget],
       transactions,
       categories,
-      forDate,
+      forDate: ledgerDateToDate(`${budget.year}-${String(budgetMonth).padStart(2, "0")}-01`),
     }, budget.year)[0];
     const categoryResult = findCategoryWithPathById(budget.categoryId, categories);
     const subtree = categoryResult
       ? getCategorySubtreeIdsAndNames(categoryResult.category)
       : { ids: [budget.categoryId], names: [] };
-    const year = budget.year;
-    const month = forDate.getMonth();
-    const hierarchy = viewBasis
-      ? calculateHierarchicalBudgetRollup({ budgets: available, categories, transactions, year, basis: viewBasis, month: month + 1 })
+    const monthResults = selectedPeriod.months.map((selected) => {
+      const basis = viewBasis === "yearly" && selectedPeriod.months.length === 1 ? "yearly" : "monthly";
+      const hierarchy = calculateHierarchicalBudgetRollup({
+        budgets: available.filter((item) => item.year === selected.year),
+        categories,
+        transactions,
+        year: selected.year,
+        basis,
+        month: selected.month,
+      });
+      return {
+        selected,
+        hierarchyNode: hierarchy.nodes.find((node) => node.categoryId === budget.categoryId),
+      };
+    });
+    const hierarchyNode = monthResults.find((result) => result.hierarchyNode)?.hierarchyNode;
+    const yearlyResult = viewBasis === "yearly" && selectedPeriod.months.length === 12
+      ? calculateHierarchicalBudgetRollup({ budgets: available.filter((item) => item.year === selectedPeriod.months[0].year), categories, transactions, year: selectedPeriod.months[0].year, basis: "yearly" }).nodes.find((node) => node.categoryId === budget.categoryId)
       : undefined;
-    const hierarchyNode = hierarchy?.nodes.find((node) => node.categoryId === budget.categoryId);
+    const totalResults = yearlyResult ? [{ hierarchyNode: yearlyResult }] : monthResults;
     const grouped = new Map<string, { categoryId: string | null; name: string; spendingMinor: number }>();
     for (const transaction of reportingLines) {
       if (transaction.type !== "expense") continue;
-      const transactionDate = ledgerDateToDate(transactionLedgerDate(transaction, reportingTimeZone));
-      if (transactionDate.getFullYear() !== year) continue;
-      if (budget.period === "monthly" && transactionDate.getMonth() !== month) continue;
+      const transactionDate = transactionLedgerDate(transaction, reportingTimeZone);
+      if (transactionDate < selectedPeriod.from || transactionDate > selectedPeriod.to) continue;
       const matches = transaction.categoryId
         ? subtree.ids.includes(transaction.categoryId)
         : subtree.names.includes(normalizeCategoryName(transaction.category));
@@ -108,8 +119,13 @@ export function calculatePortalBudgetSummaries({
         : transactionMinor;
       grouped.set(key, current);
     }
-    const budgetedMinor = hierarchyNode?.effectiveAllocationMinor ?? allocatedMinor;
-    const spendingMinor = hierarchyNode?.totalSpendingMinor ?? Math.round((detail?.spent ?? 0) * 100);
+    const legacyBudgetedMinor = selectedPeriod.months.length === 1
+      ? (budget.amountMinor ?? Math.round(budget.amount * 100))
+      : selectedPeriod.months.reduce((sum, selected) => sum + budgetMonthlyMinor(budget, selected.month), 0);
+    const budgetedMinor = viewBasis
+      ? totalResults.reduce((sum, result) => sum + (result.hierarchyNode?.effectiveAllocationMinor ?? 0), 0)
+      : legacyBudgetedMinor;
+    const spendingMinor = totalResults.reduce((sum, result) => sum + (result.hierarchyNode?.totalSpendingMinor ?? 0), 0);
     const remainingMinor = budgetedMinor - spendingMinor;
     const overlapsOtherAssignedBudget = available.some((other) => {
       if (other.id === budget.id) return false;
@@ -122,12 +138,8 @@ export function calculatePortalBudgetSummaries({
       id: budget.id,
       name: hierarchyNode?.path.join(" > ") ?? detail?.categoryName ?? categoryResult?.path.map((item) => item.name).join(" > ") ?? "Unavailable budget",
       period: viewBasis ?? budget.period,
-      ...((viewBasis ?? budget.period) === "monthly" ? { month } : {}),
-      periodLabel: (viewBasis ?? budget.period) === "yearly"
-        ? String(year)
-        : new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" }).format(
-            new Date(Date.UTC(year, month, 1)),
-          ),
+      ...((viewBasis ?? budget.period) === "monthly" && selectedPeriod.months.length === 1 ? { month: selectedPeriod.months[0].month - 1 } : {}),
+      periodLabel: selectedPeriod.label,
       budgetedMinor,
       spendingMinor,
       remainingMinor,
@@ -135,10 +147,14 @@ export function calculatePortalBudgetSummaries({
       overBudget: remainingMinor < 0,
       categoryBreakdown: [...grouped.values()].sort((a, b) => b.spendingMinor - a.spendingMinor),
       overlapsOtherAssignedBudget,
+      monthBreakdown: selectedPeriod.months.map((selected, index) => {
+        const result = monthResults[index]?.hierarchyNode;
+        return { month: selected.key, budgetedMinor: result?.effectiveAllocationMinor ?? 0, spendingMinor: result?.totalSpendingMinor ?? 0, remainingMinor: (result?.effectiveAllocationMinor ?? 0) - (result?.totalSpendingMinor ?? 0) };
+      }),
       ...(hierarchyNode ? {
         rollupKind: hierarchyNode.rollupKind,
-        unallocatedMinor: hierarchyNode.unallocatedMinor,
-        overallocatedMinor: hierarchyNode.overallocatedMinor,
+        unallocatedMinor: totalResults.reduce((sum, result) => sum + (result.hierarchyNode?.unallocatedMinor ?? 0), 0),
+        overallocatedMinor: totalResults.reduce((sum, result) => sum + (result.hierarchyNode?.overallocatedMinor ?? 0), 0),
       } : {}),
     } satisfies BudgetPortalBudgetSummary;
   });
@@ -148,7 +164,12 @@ export function calculatePortalBudgetSummaries({
   };
 }
 
-function freshnessFor(items: PlaidItem[], reviewedThrough: string | null, now: Date): BudgetPortalFreshness {
+function freshnessFor(
+  items: PlaidItem[],
+  reviewedThrough: string | null,
+  latestTransactionDate: string | null,
+  now: Date,
+): BudgetPortalFreshness {
   const active = items.filter((item) => item.status !== "disconnected");
   const syncDates = active.map((item) => item.lastSuccessfulSync).filter((value): value is string => Boolean(value)).sort();
   const latest = syncDates.at(-1) ?? null;
@@ -160,6 +181,7 @@ function freshnessFor(items: PlaidItem[], reviewedThrough: string | null, now: D
   else if (latest) bankCoverage = now.getTime() - new Date(latest).getTime() > 48 * 60 * 60 * 1_000 ? "stale" : "current";
   return {
     summaryUpdatedAt: now.toISOString(),
+    latestTransactionDate,
     bankActivitySyncedAt: latest,
     bankCoverage,
     reviewedThrough,
@@ -174,6 +196,7 @@ export async function buildBudgetPortalSummary({
   now = new Date(),
   viewBasis,
   selectedMonth,
+  periodSelection,
 }: {
   ownerUid: string;
   budgetIds: string[];
@@ -181,6 +204,7 @@ export async function buildBudgetPortalSummary({
   now?: Date;
   viewBasis?: BudgetViewBasis;
   selectedMonth?: number;
+  periodSelection?: { preset: ReportingPeriodPreset; startMonth?: string; endMonth?: string };
 }): Promise<BudgetPortalSummaryResponse> {
   if (!adminDb) throw new Error("Firebase Admin SDK is not initialized.");
   const user = adminDb.collection("users").doc(ownerUid);
@@ -197,6 +221,12 @@ export async function buildBudgetPortalSummary({
   const reportingTimeZone = isValidReportingTimeZone(configuredTimeZone)
     ? configuredTimeZone
     : DEFAULT_REPORTING_TIME_ZONE;
+  const selectedPeriod = reportingPeriodForSelection({
+    preset: periodSelection?.preset ?? "current-month",
+    referenceDate: todayLedgerDate(now, reportingTimeZone),
+    startMonth: periodSelection?.startMonth,
+    endMonth: periodSelection?.endMonth,
+  });
   const calculation = calculatePortalBudgetSummaries({
     budgets: budgetsSnapshot.docs.map((document) => ({ ...document.data(), id: document.id }) as Budget),
     transactions: transactionsSnapshot.docs.map((document) => ({ ...document.data(), id: document.id }) as Transaction),
@@ -206,16 +236,26 @@ export async function buildBudgetPortalSummary({
     now,
     viewBasis,
     selectedMonth,
+    period: selectedPeriod,
   });
   const portalSettings = portalSettingsSnapshot.data();
   const reviewedThrough = typeof portalSettings?.reviewedThrough === "string" ? portalSettings.reviewedThrough : null;
+  const accessibleCategoryIds = new Set<string>();
+  for (const budget of budgetsSnapshot.docs.map((document) => ({ ...document.data(), id: document.id }) as Budget)) {
+    if (!budgetIds.includes(budget.id)) continue;
+    const category = findCategoryWithPathById(budget.categoryId, categoriesSnapshot.docs.map((document) => ({ ...document.data(), id: document.id }) as Category));
+    if (category) for (const id of getCategorySubtreeIdsAndNames(category.category).ids) accessibleCategoryIds.add(id);
+  }
+  const transactionRows = transactionsSnapshot.docs.map((document) => ({ ...document.data(), id: document.id }) as Transaction);
   return {
     viewer: { displayName },
     ...(viewBasis ? { viewBasis } : {}),
+    period: selectedPeriod,
     ...calculation,
     freshness: freshnessFor(
       plaidSnapshot.docs.map((document) => ({ ...document.data(), id: document.id }) as PlaidItem),
       reviewedThrough,
+      latestTransactionDateForCategoryScope(transactionRows, [...accessibleCategoryIds], selectedPeriod),
       now,
     ),
     notice: calculation.budgets.some((budget) => budget.overlapsOtherAssignedBudget)

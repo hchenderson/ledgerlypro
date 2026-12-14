@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { Budget, Category, Transaction } from "@/types";
+import { reportingPeriodFromMonths } from "./reporting-period";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/firebaseAdmin", () => ({ adminDb: null }));
@@ -104,5 +105,20 @@ describe("Budget Portal canonical totals", () => {
       percentageUsed: null,
       overBudget: false,
     });
+  });
+
+  it("reconciles a multi-month portal range from monthly allocations", () => {
+    const monthly: Budget = { id: "range-budget", categoryId: "supplies", amount: 100, amountMinor: 10000, currency: "USD", period: "monthly", year: 2026 };
+    const result = calculatePortalBudgetSummaries({
+      budgets: [monthly],
+      transactions: [transaction("jan", 2500, { date: "2026-01-12", ledgerDate: "2026-01-12" }), transaction("mar", 3500, { date: "2026-03-12", ledgerDate: "2026-03-12" })],
+      categories,
+      assignedBudgetIds: ["range-budget"],
+      reportingTimeZone: "America/New_York",
+      viewBasis: "monthly",
+      period: reportingPeriodFromMonths("2026-01", "2026-03"),
+    });
+    expect(result.budgets[0]).toMatchObject({ budgetedMinor: 30000, spendingMinor: 6000, remainingMinor: 24000 });
+    expect(result.budgets[0].monthBreakdown?.map((month) => month.budgetedMinor)).toEqual([10000, 10000, 10000]);
   });
 });

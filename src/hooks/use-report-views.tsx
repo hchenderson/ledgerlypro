@@ -11,6 +11,7 @@ import type {
   ReportMetricId,
   ReportSectionId,
 } from "@/lib/report-analytics";
+import type { ReportVisualizations } from "@/lib/report-visualization";
 
 export interface ReportViewConfiguration {
   reportPeriod: "monthly" | "yearly";
@@ -29,6 +30,7 @@ export interface ReportViewConfiguration {
   visibleSections: ReportSectionId[];
   sectionOrder: ReportSectionId[];
   visibleMetrics: ReportMetricId[];
+  visualizations?: ReportVisualizations;
 }
 
 export interface SavedReportView {

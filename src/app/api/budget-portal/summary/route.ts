@@ -5,6 +5,7 @@ import { requireBudgetViewer } from "@/lib/budget-portal-auth";
 import { buildBudgetPortalSummary } from "@/lib/budget-portal-summary";
 import { AuthenticationError } from "@/lib/auth-token";
 import { adminDb } from "@/lib/firebaseAdmin";
+import type { ReportingPeriodPreset } from "@/lib/reporting-period";
 
 export async function GET(request: Request) {
   try {
@@ -12,6 +13,13 @@ export async function GET(request: Request) {
     const viewBasis = url.searchParams.get("basis") === "yearly" ? "yearly" : "monthly";
     const parsedMonth = Number(url.searchParams.get("month"));
     const selectedMonth = Number.isInteger(parsedMonth) && parsedMonth >= 1 && parsedMonth <= 12 ? parsedMonth : undefined;
+    const requestedPreset = url.searchParams.get("preset");
+    const allowedPresets: ReportingPeriodPreset[] = ["current-month", "previous-month", "current-quarter", "previous-quarter", "year-to-date", "full-year", "previous-year", "custom"];
+    const preset = allowedPresets.includes(requestedPreset as ReportingPeriodPreset)
+      ? requestedPreset as ReportingPeriodPreset
+      : selectedMonth ? "custom" : "current-month";
+    const startMonth = url.searchParams.get("startMonth") || undefined;
+    const endMonth = url.searchParams.get("endMonth") || undefined;
     const viewer = await requireBudgetViewer(request);
     const results = await Promise.all(viewer.grants.map(async (grant) => ({
       grant,
@@ -21,6 +29,7 @@ export async function GET(request: Request) {
         displayName: grant.displayName,
         viewBasis,
         selectedMonth,
+        periodSelection: { preset, startMonth, endMonth },
       }),
     })));
     const primary = results[0].summary;

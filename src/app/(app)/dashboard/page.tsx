@@ -18,7 +18,7 @@ import { InstructionsGuide } from "@/components/dashboard/instructions-guide";
 import { computeDashboardAnalytics } from "@/lib/dashboard-analytics";
 import { buildProcessedGoals } from "@/lib/goal-progress";
 import { GoalProgress } from "@/components/dashboard/goal-progress";
-import { endOfYear, format, subMonths } from "date-fns";
+import { endOfYear, subMonths } from "date-fns";
 import {
   useAllTransactions,
   useTransactionsBeforeYear,
@@ -33,8 +33,8 @@ import { Button } from "@/components/ui/button";
 import { ViewSwitcher } from "@/components/view-switcher";
 import { DashboardLayouts } from "@/components/layouts/dashboard-layouts";
 import { useForwardForecast } from "@/hooks/use-forward-forecast";
-import { isTransactionFinalized } from "@/lib/categorization";
 import { transactionDateToDate } from "@/lib/ledger-date";
+import { formatFinancialFreshness, latestTransactionLedgerDate } from "@/lib/financial-freshness";
 
 function DashboardSkeleton() {
   return (
@@ -213,10 +213,13 @@ export default function DashboardPage() {
     }).filter(b => b.isFavorite);
   }, [getBudgetDetails, budgets, activeYear, transactions, categories, budgetViewBasis]);
 
-  const lastUpdatedDate = useMemo(() => {
-    const latestFinalized = transactions.find(isTransactionFinalized);
-    return latestFinalized ? transactionDateToDate(latestFinalized) : null;
-  }, [transactions]);
+  const latestTransactionLedger = useMemo(
+    () => latestTransactionLedgerDate(transactions),
+    [transactions],
+  );
+  const lastUpdatedDate = latestTransactionLedger
+    ? transactionDateToDate({ date: latestTransactionLedger, ledgerDate: latestTransactionLedger })
+    : null;
   
   const isLoading =
     userDataLoading ||
@@ -263,8 +266,8 @@ export default function DashboardPage() {
             Dashboard
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            {lastUpdatedDate
-              ? `Posted activity through ${format(lastUpdatedDate, "MMM d, yyyy")}.`
+            {latestTransactionLedger
+              ? `${formatFinancialFreshness(latestTransactionLedger)}.`
               : `No posted activity for ${activeYear} yet.`}
           </p>
         </div>

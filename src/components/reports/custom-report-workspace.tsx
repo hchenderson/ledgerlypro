@@ -121,29 +121,17 @@ import {
   type ReportGranularity,
   type ReportMetricId,
   type ReportSectionId,
+  buildHierarchicalReportBudgetRows,
 } from "@/lib/report-analytics";
 import type { LedgerlyLayout } from "@/lib/ui-layout";
 import { cn } from "@/lib/utils";
 import { buildProcessedGoals } from "@/lib/goal-progress";
 import { buildFinancialCategoryOptions } from "@/lib/financial-category";
 import { transactionAmount } from "@/lib/financial-summary";
+import { formatFinancialFreshness, latestTransactionLedgerDate } from "@/lib/financial-freshness";
+import { FinancialVisualization } from "@/components/reports/financial-visualization";
+import { DEFAULT_REPORT_VISUALIZATIONS, normalizeReportVisualizations, type ReportVisualizations } from "@/lib/report-visualization";
 import type { ReportPdfData } from "@/lib/report-pdf";
-
-const OverviewChart = dynamic(
-  () =>
-    import("@/components/dashboard/overview-chart").then(
-      (module) => module.OverviewChart,
-    ),
-  { ssr: false, loading: () => <Skeleton className="h-[300px] w-full" /> },
-);
-
-const CategoryPieChart = dynamic(
-  () =>
-    import("@/components/reports/category-pie-chart").then(
-      (module) => module.CategoryPieChart,
-    ),
-  { ssr: false, loading: () => <Skeleton className="h-[300px] w-full" /> },
-);
 
 const AccountBalanceChart = dynamic(
   () =>
@@ -436,7 +424,8 @@ export function CustomReportWorkspace({
   const [savingView, setSavingView] = useState(false);
   const [draggedSection, setDraggedSection] = useState<ReportSectionId | null>(null);
   const [budgetSort, setBudgetSort] = useState<"adverse" | "percent-used">("adverse");
-  const [expandedBudgetId, setExpandedBudgetId] = useState<string | null>(null);
+  const [expandedBudgetIds, setExpandedBudgetIds] = useState<Set<string>>(new Set());
+  const [visualizations, setVisualizations] = useState<ReportVisualizations>(DEFAULT_REPORT_VISUALIZATIONS);
   const skipDefaultReset = useRef(false);
 
   useEffect(() => {
@@ -573,6 +562,18 @@ export function CustomReportWorkspace({
       }),
     [budgetSort, budgetSummary.rows],
   );
+  const hierarchicalBudgetRows = useMemo(
+    () => buildHierarchicalReportBudgetRows(sortedBudgetRows),
+    [sortedBudgetRows],
+  );
+  const visibleBudgetRows = useMemo(() => hierarchicalBudgetRows.filter((row) => {
+    let parent = row.parentKey;
+    while (parent) {
+      if (!expandedBudgetIds.has(parent)) return false;
+      parent = parent.split(" > ").slice(0, -1).join(" > ") || undefined;
+    }
+    return true;
+  }), [expandedBudgetIds, hierarchicalBudgetRows]);
   const expenseMovement = useMemo(
     () =>
       computeCategoryMovement(
@@ -639,6 +640,10 @@ export function CustomReportWorkspace({
     goalsLoading ||
     envelopesLoading;
   const selectedView = views.find((view) => view.id === selectedViewId);
+  const reportFreshness = useMemo(
+    () => latestTransactionLedgerDate(currentAnalytics.transactions),
+    [currentAnalytics.transactions],
+  );
   const displaySectionOrder = useMemo(() => {
     const priority: ReportSectionId[] =
       layout === "bookkeepers-desk"
@@ -670,6 +675,7 @@ export function CustomReportWorkspace({
       visibleSections,
       sectionOrder,
       visibleMetrics,
+      visualizations,
     }),
     [
       accountIds,
@@ -687,6 +693,7 @@ export function CustomReportWorkspace({
       sectionOrder,
       visibleMetrics,
       visibleSections,
+      visualizations,
     ],
   );
 
@@ -935,6 +942,7 @@ export function CustomReportWorkspace({
         ),
       ]);
       setVisibleMetrics(next.visibleMetrics?.length ? next.visibleMetrics : DEFAULT_REPORT_METRICS);
+      setVisualizations(normalizeReportVisualizations(next.visualizations));
     },
     [period, setActiveYear],
   );
@@ -1143,7 +1151,12 @@ export function CustomReportWorkspace({
       </CardHeader>
       <CardContent>
         {currentAnalytics.periods.length > 0 ? (
-          <OverviewChart data={currentAnalytics.periods} />
+          <FinancialVisualization
+            data={currentAnalytics.periods.map((point) => ({ name: point.name, income: point.income, expense: point.expense }))}
+            series={[{ key: "income", label: "Income", color: "hsl(var(--chart-1))" }, { key: "expense", label: "Expenses", color: "hsl(var(--chart-2))" }]}
+            config={visualizations["cash-flow"]}
+            ariaLabel="Income and expense report chart"
+          />
         ) : (
           <p className="rounded-xl border border-dashed p-10 text-center text-sm text-muted-foreground">No cash-flow activity matches these filters.</p>
         )}
@@ -1155,11 +1168,11 @@ export function CustomReportWorkspace({
     <div key="category-breakdown" id={`${reportDomId}-category-charts`} data-pdf-title="Category breakdown charts" className="grid gap-6 lg:grid-cols-2">
       <Card>
         <CardHeader><CardTitle>Income breakdown</CardTitle><CardDescription>Where income came from in this period.</CardDescription></CardHeader>
-        <CardContent><CategoryPieChart data={currentAnalytics.incomeCategories} /></CardContent>
+        <CardContent><FinancialVisualization data={currentAnalytics.incomeCategories.map((item) => ({ name: item.category, amount: item.amount }))} series={[{ key: "amount", label: "Income", color: "hsl(var(--chart-1))" }]} categoryKey="name" config={visualizations["income-breakdown"]} ariaLabel="Income category report chart" /></CardContent>
       </Card>
       <Card>
         <CardHeader><CardTitle>Expense breakdown</CardTitle><CardDescription>Where spending went in this period.</CardDescription></CardHeader>
-        <CardContent><CategoryPieChart data={currentAnalytics.expenseCategories} /></CardContent>
+        <CardContent><FinancialVisualization data={currentAnalytics.expenseCategories.map((item) => ({ name: item.category, amount: item.amount }))} series={[{ key: "amount", label: "Expenses", color: "hsl(var(--chart-2))" }]} categoryKey="name" config={visualizations["expense-breakdown"]} ariaLabel="Expense category report chart" /></CardContent>
       </Card>
     </div>
   );
@@ -1213,6 +1226,12 @@ export function CustomReportWorkspace({
     if (Math.abs(variance) < 0.005) return "$0 on budget";
     return `${currency.format(Math.abs(variance))} ${variance > 0 ? "over" : "under"}`;
   };
+  const toggleBudgetRow = (key: string) => setExpandedBudgetIds((current) => {
+    const next = new Set(current);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    return next;
+  });
 
   const renderBudgetDetail = (row: ReportBudgetRow) => (
     <div className="grid gap-3 bg-muted/25 p-4 text-sm sm:grid-cols-3">
@@ -1225,12 +1244,12 @@ export function CustomReportWorkspace({
 
   const renderBudgetMobileRows = () => (
     <div className="divide-y md:hidden">
-      {sortedBudgetRows.map((row, index) => {
+      {visibleBudgetRows.map((row, index) => {
         const variance = budgetVariance(row);
-        const expanded = expandedBudgetId === row.budgetId;
+        const expanded = expandedBudgetIds.has(row.categoryName);
         return (
           <div key={row.budgetId} data-budget-id={row.budgetId}>
-            <button type="button" className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-3 py-4 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={() => setExpandedBudgetId(expanded ? null : row.budgetId)} aria-expanded={expanded}>
+            <button type="button" className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-3 py-4 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={() => toggleBudgetRow(row.categoryName)} aria-expanded={expanded}>
               <span className="font-code text-xs text-muted-foreground">{String(index + 1).padStart(2, "0")}</span>
               <span className="min-w-0"><span className="block truncate font-medium">{row.categoryName}</span><span className="mt-1 block text-xs text-muted-foreground">{currency.format(row.actual)} actual · {row.isUnbudgeted ? "No budget" : currency.format(row.budget)}</span></span>
               <span className={cn("text-right font-code text-sm font-semibold tabular-nums", variance > 0 ? "text-destructive" : "text-emerald-700")}>{budgetVarianceLabel(row)}<span className="mt-1 block text-xs font-normal text-muted-foreground">{row.isUnbudgeted ? "—" : `${row.percentUsed.toFixed(0)}% used`}</span></span>
@@ -1243,19 +1262,19 @@ export function CustomReportWorkspace({
   );
 
   const renderBudgetTable = (compact = false) => {
-    const maximumVariance = Math.max(1, ...sortedBudgetRows.map((row) => Math.abs(budgetVariance(row))));
+    const maximumVariance = Math.max(1, ...visibleBudgetRows.map((row) => Math.abs(budgetVariance(row))));
     return (
       <div className="hidden overflow-x-auto md:block">
         <Table className="min-w-[800px]">
           <TableHeader className={cn(compact && "sticky top-0 bg-card")}><TableRow><TableHead className="sticky left-0 bg-card">Category</TableHead><TableHead className="text-right">Budget</TableHead><TableHead className="text-right">Actual</TableHead><TableHead className="text-right">Variance</TableHead><TableHead className="text-right">Used</TableHead><TableHead className="text-right">Projected period-end</TableHead></TableRow></TableHeader>
           <TableBody>
-            {sortedBudgetRows.map((row) => {
+            {visibleBudgetRows.map((row) => {
               const variance = budgetVariance(row);
-              const expanded = expandedBudgetId === row.budgetId;
+              const expanded = expandedBudgetIds.has(row.categoryName);
               return (
                 <Fragment key={row.budgetId}>
                   <TableRow data-budget-id={row.budgetId} className={cn(compact && "h-9")}>
-                    <TableCell className="sticky left-0 bg-card p-0 font-medium"><button type="button" className="flex w-full items-center gap-2 px-4 py-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={() => setExpandedBudgetId(expanded ? null : row.budgetId)} aria-expanded={expanded}><ChevronRight className={cn("h-4 w-4 shrink-0 transition-transform", expanded && "rotate-90")} /><span className="truncate">{row.categoryName}</span></button></TableCell>
+                    <TableCell className="sticky left-0 bg-card p-0 font-medium"><button type="button" className="flex w-full items-center gap-2 px-4 py-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring" style={{ paddingLeft: `${1 + row.depth * 1.25}rem` }} onClick={() => toggleBudgetRow(row.categoryName)} aria-expanded={expanded}><ChevronRight className={cn("h-4 w-4 shrink-0 transition-transform", expanded && "rotate-90", !row.hasChildren && "invisible")} /><span className="truncate">{row.categoryName}{row.calculatedParent ? <span className="ml-2 text-xs font-normal text-muted-foreground">Calculated total</span> : null}</span></button></TableCell>
                     <TableCell className="text-right font-code tabular-nums">{row.isUnbudgeted ? "—" : currency.format(row.budget)}</TableCell>
                     <TableCell className="text-right font-code tabular-nums">{currency.format(row.actual)}</TableCell>
                     <TableCell className={cn("text-right font-code font-semibold tabular-nums", variance > 0 ? "text-destructive" : "text-emerald-700")}>
@@ -1289,7 +1308,7 @@ export function CustomReportWorkspace({
       >
         <div className="flex flex-col gap-3 border-b pb-3 sm:flex-row sm:items-end sm:justify-between">
           <div><h3 id={`${reportDomId}-budgets`} className="flex items-center gap-2 font-headline text-lg font-semibold"><PiggyBank className="h-5 w-5" /> Budget vs. actual</h3><p className="mt-1 text-sm text-muted-foreground">Prorated to the selected dates; each expense is counted once in its most specific matching budget.</p></div>
-          <Select value={budgetSort} onValueChange={(value) => setBudgetSort(value as "adverse" | "percent-used")}><SelectTrigger className="w-full sm:w-52" aria-label="Sort budget variances"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="adverse">Largest adverse variance</SelectItem><SelectItem value="percent-used">Percent used</SelectItem></SelectContent></Select>
+          <div className="flex flex-wrap gap-2"><Button variant="outline" size="sm" onClick={() => setExpandedBudgetIds(new Set(hierarchicalBudgetRows.filter((row) => row.hasChildren).map((row) => row.categoryName)))}>Expand all</Button><Button variant="outline" size="sm" onClick={() => setExpandedBudgetIds(new Set())}>Collapse all</Button><Select value={budgetSort} onValueChange={(value) => setBudgetSort(value as "adverse" | "percent-used")}><SelectTrigger className="w-full sm:w-52" aria-label="Sort budget variances"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="adverse">Largest adverse variance</SelectItem><SelectItem value="percent-used">Percent used</SelectItem></SelectContent></Select></div>
         </div>
         {budgetSummary.rows.length > 0 ? (
           <>
@@ -1297,9 +1316,9 @@ export function CustomReportWorkspace({
               <div className="border-b py-6">
                 <p className="font-headline text-lg leading-8 text-[#293A5E] dark:text-foreground">Actual spending was <strong>{currency.format(budgetSummary.actual)}</strong> against <strong>{currency.format(budgetSummary.budget)}</strong> of budget — <span className={cn("font-semibold", totalVariance > 0 ? "text-destructive" : "text-emerald-700")}>{currency.format(Math.abs(totalVariance))} {totalVariance > 0 ? "over" : "under"}</span>.</p>
                 <div className="mt-6 space-y-3">
-                  {sortedBudgetRows.slice(0, 8).map((row, index) => {
+                  {visibleBudgetRows.slice(0, 8).map((row, index) => {
                     const variance = budgetVariance(row);
-                    return <button key={row.budgetId} type="button" className="grid w-full grid-cols-[1.25rem_minmax(8rem,.7fr)_minmax(6rem,1fr)_auto] items-center gap-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={() => setExpandedBudgetId(expandedBudgetId === row.budgetId ? null : row.budgetId)}><span className="font-code text-xs text-muted-foreground">{index + 1}</span><span className="truncate text-sm font-medium">{row.categoryName}</span><span className="h-2 bg-muted"><span className={cn("block h-2", variance > 0 ? "bg-destructive" : "bg-emerald-600")} style={{ width: `${Math.max(3, (Math.abs(variance) / maximumVariance) * 100)}%` }} /></span><span className={cn("font-code text-sm font-semibold tabular-nums", variance > 0 ? "text-destructive" : "text-emerald-700")}>{budgetVarianceLabel(row)}</span></button>;
+                    return <button key={row.budgetId} type="button" className="grid w-full grid-cols-[1.25rem_minmax(8rem,.7fr)_minmax(6rem,1fr)_auto] items-center gap-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring" style={{ paddingLeft: `${row.depth * 0.75}rem` }} onClick={() => toggleBudgetRow(row.categoryName)}><span className="font-code text-xs text-muted-foreground">{index + 1}</span><span className="truncate text-sm font-medium">{row.categoryName}</span><span className="h-2 bg-muted"><span className={cn("block h-2", variance > 0 ? "bg-destructive" : "bg-emerald-600")} style={{ width: `${Math.max(3, (Math.abs(variance) / maximumVariance) * 100)}%` }} /></span><span className={cn("font-code text-sm font-semibold tabular-nums", variance > 0 ? "text-destructive" : "text-emerald-700")}>{budgetVarianceLabel(row)}</span></button>;
                   })}
                 </div>
               </div>
@@ -1438,6 +1457,13 @@ export function CustomReportWorkspace({
         </Card>
       </Collapsible>
 
+      <Card>
+        <CardHeader className="py-4"><CardTitle className="text-base">Customize report graphs</CardTitle><CardDescription>Choose a presentation for each graph without changing its financial data.</CardDescription></CardHeader>
+        <CardContent className="grid gap-3 border-t pt-4 md:grid-cols-3">
+          {(["cash-flow", "income-breakdown", "expense-breakdown"] as const).map((id) => <div key={id} className="space-y-2 rounded-lg border p-3"><Label>{id === "cash-flow" ? "Income vs. expense" : id === "income-breakdown" ? "Income breakdown" : "Expense breakdown"}</Label><Select value={visualizations[id].type} onValueChange={(value) => setVisualizations((current) => ({ ...current, [id]: { ...current[id], type: value as ReportVisualizations[typeof id]["type"] } }))}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="columns">Columns</SelectItem><SelectItem value="line">Line</SelectItem><SelectItem value="area">Area</SelectItem>{id !== "cash-flow" ? <SelectItem value="donut">Donut</SelectItem> : null}<SelectItem value="table">Table</SelectItem></SelectContent></Select><label className="flex items-center gap-2 text-xs"><Checkbox checked={visualizations[id].showLegend} onCheckedChange={(checked) => setVisualizations((current) => ({ ...current, [id]: { ...current[id], showLegend: Boolean(checked) } }))} /> Show legend</label></div>)}
+        </CardContent>
+      </Card>
+
       <Collapsible open={customizeOpen} onOpenChange={setCustomizeOpen} asChild>
         <Card>
           <CardHeader className="py-4"><CollapsibleTrigger asChild><Button variant="ghost" className="-mx-2 flex h-auto w-[calc(100%+1rem)] justify-between px-2 py-1"><span className="flex items-center gap-2 font-semibold"><Columns3 className="h-4 w-4" /> Customize sections and cards</span><ChevronDown className={cn("h-4 w-4 transition-transform", customizeOpen && "rotate-180")} /></Button></CollapsibleTrigger></CardHeader>
@@ -1445,7 +1471,7 @@ export function CustomReportWorkspace({
         </Card>
       </Collapsible>
 
-      <div className="flex flex-wrap items-center gap-2 text-sm"><Badge variant="outline">{rangeLabel(primaryRange)}</Badge><Badge variant="outline">{accountIds.length === 0 ? "All accounts" : `${accountIds.length} account${accountIds.length === 1 ? "" : "s"}`}</Badge>{includedCategoryKeys.length > 0 ? <Badge variant="secondary">{includedCategoryKeys.length} included categories</Badge> : null}{excludedCategoryKeys.length > 0 ? <Badge variant="secondary">{excludedCategoryKeys.length} excluded categories</Badge> : null}{includePending ? <Badge variant="destructive">Pending included</Badge> : <Badge variant="secondary">Posted only</Badge>}</div>
+      <div className="flex flex-wrap items-center gap-2 text-sm"><Badge variant="outline">{rangeLabel(primaryRange)}</Badge><Badge variant="outline">{accountIds.length === 0 ? "All accounts" : `${accountIds.length} account${accountIds.length === 1 ? "" : "s"}`}</Badge><Badge variant="secondary">{formatFinancialFreshness(reportFreshness)}</Badge>{includedCategoryKeys.length > 0 ? <Badge variant="secondary">{includedCategoryKeys.length} included categories</Badge> : null}{excludedCategoryKeys.length > 0 ? <Badge variant="secondary">{excludedCategoryKeys.length} excluded categories</Badge> : null}{includePending ? <Badge variant="destructive">Pending included</Badge> : <Badge variant="secondary">Posted only</Badge>}</div>
 
       <div
         id={reportDomId}
