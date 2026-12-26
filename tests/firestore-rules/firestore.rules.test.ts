@@ -250,6 +250,15 @@ describe("transactions and DATA-001 compatibility", () => {
     ));
   });
 
+  it("lets the owner edit an entry Claude filed, but not one with an unknown source", async () => {
+    const bank = { source: "plaid", provider: "plaid", providerTransactionId: "provider-tx", postingStatus: "posted", categorizationStatus: "auto-categorized" };
+    await seed(`users/${ALICE}/transactions/filed`, manualTransaction("filed", { ...bank, categorizationSource: "claude" }));
+    await seed(`users/${ALICE}/transactions/unknown`, manualTransaction("unknown", { ...bank, categorizationSource: "someone" }));
+    const alice = environment.authenticatedContext(ALICE).firestore();
+    await assertSucceeds(updateDoc(doc(alice, `users/${ALICE}/transactions/filed`), { description: "Renamed" }));
+    await assertFails(updateDoc(doc(alice, `users/${ALICE}/transactions/unknown`), { description: "Renamed" }));
+  });
+
   it("protects Plaid status/provenance and recurring/refund links", async () => {
     await seed(`users/${ALICE}/transactions/plaid`, manualTransaction("plaid", {
       date: "2026-02-03T12:30:00.000Z",

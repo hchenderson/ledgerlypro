@@ -17,6 +17,7 @@ import {
   type PlaidEnvironment,
 } from "@/lib/plaid-client";
 import { decryptPlaidAccessToken } from "@/lib/plaid-crypto";
+import { claudeDecisionId } from "@/lib/claude-categorization";
 import { withoutUndefined } from "@/lib/firestore-values";
 import {
   normalizePlaidTransaction,
@@ -188,6 +189,35 @@ function preserveUserClassification(
   };
 }
 
+/**
+ * A category Claude chose stays when the bank resends the entry. A rule that now matches, or the
+ * bank now calling it a transfer, takes over instead.
+ */
+function preserveClaudeClassification(
+  incoming: Transaction,
+  existing?: Transaction | null,
+): Transaction {
+  if (
+    existing?.categorizationSource !== "claude" ||
+    incoming.categorizationSource !== "uncategorized" ||
+    incoming.categorizationStatus !== "needs-categorization"
+  ) {
+    return incoming;
+  }
+  const providerChanged =
+    existing.sourceAmountMinor !== incoming.sourceAmountMinor ||
+    existing.sourceTransactionDate !== incoming.sourceTransactionDate ||
+    existing.postingStatus !== incoming.postingStatus;
+  return {
+    ...incoming,
+    category: existing.category,
+    categoryId: existing.categoryId,
+    categorizationStatus: providerChanged ? "needs-review" : existing.categorizationStatus,
+    categorizationSource: existing.categorizationSource,
+    categorizedAt: existing.categorizedAt,
+  };
+}
+
 function inheritPendingClassification(
   incoming: Transaction,
   pending?: Transaction | null,
@@ -299,6 +329,7 @@ export async function removePlaidItemData({
       return [
         document.ref,
         user.collection("envelopeEvents").doc(`transaction-${document.id}`),
+        user.collection("categorizationAudit").doc(claudeDecisionId(document.id)),
       ];
     }),
     ...balanceSnapshot.docs.map((document) => document.ref),
@@ -597,7 +628,10 @@ export async function syncPlaidItem({
         else refundOriginalsNeedingReview.add(documentId);
       }
       next = inheritPendingClassification(
-        preserveUserClassification(next, existingProviderRecord),
+        preserveClaudeClassification(
+          preserveUserClassification(next, existingProviderRecord),
+          existingProviderRecord,
+        ),
         pendingId ? existingById.get(pendingId) : undefined,
       );
       next = preserveRecurringReconciliation(
@@ -608,7 +642,13 @@ export async function syncPlaidItem({
       operations.push((batch) => {
         batch.set(
           transactionsRef.doc(documentId),
-          withoutUndefined(next),
+          {
+            ...withoutUndefined(next),
+            // The write merges, so a category that no longer applies has to be removed by name.
+            ...(existingProviderRecord?.categoryId && !next.categoryId
+              ? { categoryId: FieldValue.delete() }
+              : {}),
+          },
           { merge: true },
         );
         const event =

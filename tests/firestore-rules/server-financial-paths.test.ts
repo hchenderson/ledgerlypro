@@ -267,6 +267,138 @@ describe("trusted reconciliation API paths", () => {
     }
   });
 
+  it("lets Claude file only untouched bank entries, and keeps rules and the owner in charge", async () => {
+    vi.stubEnv("PLAID_ENV", "sandbox");
+    vi.stubEnv("PLAID_CLIENT_ID", "synthetic");
+    vi.stubEnv("PLAID_SECRET", "synthetic");
+    vi.stubEnv("PLAID_TOKEN_ENCRYPTION_KEY", Buffer.alloc(32, 7).toString("base64"));
+    vi.stubEnv("ANTHROPIC_API_KEY", "synthetic");
+    vi.stubEnv("CLAUDE_CATEGORIZATION_OWNER_UIDS", "");
+    const { encryptPlaidAccessToken } = await import("@/lib/plaid-crypto");
+    const { stablePlaidTransactionDocumentId } = await import("@/lib/plaid-mapping");
+    const { POST: syncPost } = await import("@/app/api/plaid/sync/route");
+    const { POST: applyPost } = await import("@/app/api/categorization/apply/route");
+    const user = adminDb.collection("users").doc(UID);
+    const rule = (id: string, value: string) => ({
+      id, name: id, enabled: true, priority: 1, conditions: { merchantMatch: { operator: "contains", value } },
+      actions: { categoryId: "office", categoryName: "Office", markReviewed: true },
+    });
+    await Promise.all([
+      user.collection("plaidItems").doc("item").set({ status: "healthy" }),
+      adminDb.collection("plaidSecrets").doc(UID).collection("items").doc("item").set({ encryptedAccessToken: encryptPlaidAccessToken("access-sandbox-synthetic"), environment: "sandbox" }),
+      user.collection("accounts").doc("checking").set({ id: "checking", name: "Private Checking", type: "checking", plaidItemId: "item", plaidAccountId: "bank-checking", openingBalance: 0 }),
+      user.collection("categories").doc("building").set({ id: "building", name: "Building", type: "expense", subCategories: [{ id: "repairs", name: "Repairs", subCategories: [] }] }),
+      user.collection("categories").doc("office").set({ id: "office", name: "Office", type: "expense" }),
+      user.collection("categories").doc("gifts").set({ id: "gifts", name: "Gifts", type: "income" }),
+      user.collection("categorizationRules").doc("paper").set(rule("paper", "Paper Co")),
+      user.collection("transactions").doc("earlier").set(transaction("earlier", "expense", 900, {
+        merchantName: "Hardware", category: "Building > Repairs", categoryId: "repairs", classificationLocked: true, categorizationSource: "manual", categorizationStatus: "manually-categorized",
+      })),
+    ]);
+    const bankEntry = (transaction_id: string, merchant_name: string, overrides = {}) => ({
+      transaction_id, account_id: "bank-checking", amount: 20, date: "2026-11-10", name: `${merchant_name} CARD 4111111111111111`, merchant_name, pending: false,
+      iso_currency_code: "USD", personal_finance_category: { primary: "GENERAL_MERCHANDISE", detailed: "GENERAL_MERCHANDISE_OTHER" }, ...overrides,
+    });
+    const entry = (id: string) => user.collection("transactions").doc(stablePlaidTransactionDocumentId("item", id));
+    const read = async (id: string) => (await entry(id).get()).data();
+    const decision = async (id: string) => (await user.collection("categorizationAudit").doc(`claude-${entry(id).id}`).get()).data();
+    type Sent = { system: Array<{ text: string }>; messages: Array<{ content: string }> };
+    const asked: Sent[] = [];
+    let claudeWorks = true;
+    let whileThinking = async () => {};
+    const sync = async (updates: { added?: unknown[]; modified?: unknown[] }) => {
+      const realFetch = globalThis.fetch;
+      globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+        const address = String(url instanceof Request ? url.url : url);
+        if (address.includes("api.anthropic.com")) {
+          if (!claudeWorks) return Response.json({ type: "error", error: { type: "api_error", message: "down" } }, { status: 500 });
+          const body = JSON.parse(String(init?.body)) as Sent;
+          asked.push(body);
+          await whileThinking();
+          const key = (path: string) => body.system[1].text.split("\n").find((line) => line.endsWith(`: ${path}`))!.split(":")[0];
+          const answers: Record<string, object> = {
+            Hardware: { kind: "category", category: key("Building > Repairs"), confidence: "high" },
+            Touched: { kind: "category", category: key("Building > Repairs"), confidence: "high" },
+            Bazaar: { kind: "category", category: key("Office"), confidence: "medium" },
+            Swap: { kind: "transfer", category: null, confidence: "high" },
+            Wrongway: { kind: "category", category: key("Office"), confidence: "high" },
+          };
+          const { entries } = JSON.parse(body.messages[0].content) as { entries: Array<{ ref: string; merchant: string }> };
+          const decisions = entries.map(({ ref, merchant }) => ({ ref, reason: "Made up.", ...answers[merchant] }));
+          return Response.json({ id: "msg", type: "message", role: "assistant", model: "m", stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: "text", text: JSON.stringify({ decisions }) }] });
+        }
+        return Response.json(address.includes("transactions/sync")
+          ? { added: [], modified: [], removed: [], ...updates, next_cursor: "next", has_more: false }
+          : { accounts: [], item: {} });
+      }) as typeof fetch;
+      try {
+        const response = await syncPost(request("http://localhost/api/plaid/sync", { plaidItemId: "item" }));
+        return { status: response.status, body: await response.json() };
+      } finally { globalThis.fetch = realFetch; }
+    };
+    try {
+      // Off for an owner who has not agreed, and a failure at Claude does not fail the sync.
+      await sync({ added: [bankEntry("hardware", "Hardware")] });
+      expect(asked).toHaveLength(0);
+      vi.stubEnv("CLAUDE_CATEGORIZATION_OWNER_UIDS", `someone, ${UID}`);
+      claudeWorks = false;
+      expect(await sync({})).toMatchObject({ status: 200, body: { claude: { categorized: 0, suggested: 0 } } });
+      expect(await read("hardware")).toMatchObject({ category: "Uncategorized", categorizationStatus: "needs-categorization" });
+      claudeWorks = true;
+
+      // The owner files "touched" themselves while Claude is still thinking.
+      const byHand = { category: "Office", categoryId: "office", categorizationSource: "manual", categorizationStatus: "manually-categorized", classificationLocked: true };
+      whileThinking = async () => { await entry("touched").update(byHand); };
+      const added = [
+        bankEntry("touched", "Touched"), bankEntry("bazaar", "Bazaar"), bankEntry("swap", "Swap"),
+        bankEntry("wrongway", "Wrongway", { amount: -50 }), bankEntry("paper", "Paper Co"),
+        bankEntry("pending", "Hardware", { pending: true }),
+        bankEntry("flagged", "Flagged", { personal_finance_category: { primary: "TRANSFER_OUT", detailed: "TRANSFER_OUT_ACCOUNT_TRANSFER" } }),
+      ];
+      expect((await sync({ added })).body.claude).toEqual({ categorized: 1, suggested: 3 });
+      whileThinking = async () => {};
+      expect(await read("hardware")).toMatchObject({ category: "Building > Repairs", categoryId: "repairs", categorizationStatus: "auto-categorized", categorizationSource: "claude" });
+      expect(await read("touched")).toMatchObject(byHand);
+      expect(await read("paper")).toMatchObject({ categoryId: "office", categorizationSource: "rule" });
+      for (const id of ["bazaar", "swap", "wrongway", "pending"]) {
+        expect(await read(id)).toMatchObject({ category: "Uncategorized", categorizationStatus: "needs-categorization" });
+        expect((await read(id))?.categoryId).toBeUndefined();
+      }
+      expect(await read("flagged")).toMatchObject({ possibleTransfer: true, categorizationStatus: "needs-review" });
+      expect(await decision("bazaar")).toMatchObject({ type: "claude-suggestion", categoryId: "office", confidence: "medium" });
+      expect(await decision("swap")).toMatchObject({ type: "claude-suggestion", kind: "transfer" });
+      expect(await decision("wrongway")).toMatchObject({ type: "claude-suggestion", kind: "unsure" });
+      expect(await decision("touched")).toBeUndefined();
+
+      // Only what is needed is sent, and each entry is sent once.
+      const sent = JSON.stringify(asked);
+      expect(asked).toHaveLength(1);
+      for (const secret of [UID, "Private Checking", "bank-checking", "4111", entry("hardware").id, "Paper Co", "Flagged"]) expect(sent).not.toContain(secret);
+      expect(JSON.parse(asked[0].messages[0].content).ownersPastChoices).toEqual([expect.objectContaining({ merchant: "Hardware", times: 1 })]);
+      await sync({});
+      expect(asked).toHaveLength(1);
+
+      // The bank resending an entry keeps Claude's category; a new amount asks for a look.
+      await sync({ modified: [bankEntry("hardware", "Hardware")] });
+      expect(await read("hardware")).toMatchObject({ categoryId: "repairs", categorizationStatus: "auto-categorized", categorizationSource: "claude" });
+      await sync({ modified: [bankEntry("hardware", "Hardware", { amount: 25 })] });
+      expect(await read("hardware")).toMatchObject({ amountMinor: 2500, categoryId: "repairs", categorizationStatus: "needs-review" });
+      await sync({ modified: [bankEntry("hardware", "Hardware", { amount: 25, personal_finance_category: { primary: "TRANSFER_OUT", detailed: "TRANSFER_OUT_ACCOUNT_TRANSFER" } })] });
+      expect(await read("hardware")).toMatchObject({ category: "Uncategorized", possibleTransfer: true });
+      expect((await read("hardware"))?.categoryId).toBeUndefined();
+
+      // A rule made later replaces Claude's category but not the owner's.
+      await sync({ added: [bankEntry("hardware-2", "Hardware")] });
+      expect(await read("hardware-2")).toMatchObject({ categorizationSource: "claude" });
+      await user.collection("categorizationRules").doc("hardware").set(rule("hardware", "Hardware"));
+      expect((await applyPost(request("http://localhost/api/categorization/apply", {}))).status).toBe(200);
+      expect(await read("hardware-2")).toMatchObject({ categoryId: "office", categorizationSource: "rule" });
+      expect((await user.collection("transactions").doc("earlier").get()).data()).toMatchObject({ categoryId: "repairs", categorizationSource: "manual" });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("rebuilds operational financial summaries from the server-owned ledger path", async () => {
     const user = adminDb.collection("users").doc(UID);
     await Promise.all([

@@ -28,6 +28,7 @@ export type CategorizationStatus =
 export type CategorizationSource =
   | "manual"
   | "rule"
+  | "claude"
   | "plaid"
   | "uncategorized";
 

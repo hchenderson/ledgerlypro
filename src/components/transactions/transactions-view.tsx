@@ -500,6 +500,7 @@ function Inspector(props: TransactionsViewProps) {
     ...(transaction.envelopeId ? [["Envelope", getEnvelopeName(transaction.envelopeId)] as [string, string]] : []),
     ["Status", status?.label ?? "Posted"],
     ...(transaction.categorizationSource === "rule" ? [["Category set by", "Rule"] as [string, string]] : []),
+    ...(transaction.categorizationSource === "claude" ? [["Category set by", "Claude"] as [string, string]] : []),
   ];
 
   return (

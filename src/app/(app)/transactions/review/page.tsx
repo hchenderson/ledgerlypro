@@ -26,6 +26,7 @@ import { useAccounts } from "@/hooks/use-accounts";
 import { useAuth } from "@/hooks/use-auth";
 import { useCategories } from "@/hooks/use-categories";
 import { useCategorizationRules } from "@/hooks/use-categorization-rules";
+import { useClaudeSuggestions } from "@/hooks/use-claude-suggestions";
 import { useEnvelopes } from "@/hooks/use-envelopes";
 import { useToast } from "@/hooks/use-toast";
 import { clearPossibleTransfer, useAllTransactions, useTransactionData } from "@/hooks/use-transactions";
@@ -61,6 +62,7 @@ export default function ReviewTransactionsPage() {
   const { getAccountName } = useAccounts();
   const { getEnvelopeName } = useEnvelopes();
   const { rules, updateRule, deleteRule } = useCategorizationRules();
+  const suggestions = useClaudeSuggestions();
   const { toast } = useToast();
   const [selected, setSelected] = useState<string[]>([]);
   const [savingIds, setSavingIds] = useState<string[]>([]);
@@ -159,6 +161,10 @@ export default function ReviewTransactionsPage() {
               {waiting.map((transaction) => {
                 const saving = savingIds.includes(transaction.id);
                 const transfer = transaction.type === "transfer";
+                const suggestion = transfer ? undefined : suggestions.get(transaction.id);
+                const suggestedPath = suggestion?.categoryId
+                  ? findCategoryWithPathById(suggestion.categoryId, categories)?.path.map((item) => item.name).join(" > ")
+                  : undefined;
                 return (
                   <li key={transaction.id} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 border-b py-3 md:grid-cols-[auto_minmax(0,1fr)_8rem_18rem_4.5rem] md:items-center md:gap-x-5 md:py-2">
                     <Checkbox aria-label={`Select ${transaction.description}`} className="mt-1 md:mt-0" disabled={transfer} checked={selected.includes(transaction.id)} onCheckedChange={(checked) => setSelected((current) => checked ? [...current, transaction.id] : current.filter((id) => id !== transaction.id))} />
@@ -170,6 +176,13 @@ export default function ReviewTransactionsPage() {
                         {transaction.providerCategoryPrimary ? `, bank says ${transaction.providerCategoryPrimary.replaceAll("_", " ").toLowerCase()}` : ""}
                       </p>
                       {transaction.possibleTransfer ? <Link href="/accounts" className="text-link text-sm">May be a transfer. Check for a match</Link> : null}
+                      {suggestion ? (
+                        <p className="text-sm">
+                          {suggestedPath ? `Claude suggests ${suggestedPath}. ` : suggestion.kind === "transfer" ? "Claude thinks this is a transfer. " : suggestion.kind === "refund" ? "Claude thinks this is a refund. " : "Claude was not sure. "}
+                          <span className="text-muted-foreground">{suggestion.reason}</span>{" "}
+                          {suggestedPath && suggestion.categoryId ? <button type="button" className="text-link min-h-11 md:min-h-8" disabled={saving} aria-label={`Use ${suggestedPath} for ${transaction.description}`} onClick={() => void categorize([transaction], suggestion.categoryId!)}>Use it</button> : null}
+                        </p>
+                      ) : null}
                     </div>
                     <p className={`text-right tabular-nums ${transaction.type === "income" ? "text-positive" : ""}`}>{transaction.type === "income" ? "+" : "−"}{formatMoney(Math.abs(transaction.amount))}</p>
                     <div className="col-span-2 col-start-2 flex gap-2 md:contents">

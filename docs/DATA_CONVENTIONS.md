@@ -51,6 +51,8 @@ A confirmed refund is a finalized account credit linked by `refundOfTransactionI
 
 Plaid owns provider identity, source amount/currency/date/timestamps, posting/removal state, provider description/merchant/category metadata, and sync timestamps. Users own category, category ID, envelope, splits, display description once locked, recurring reconciliation, and refund links. Derived fields (`amountMinor`/`amount`, `ledgerDate`/`date`, and possible-transfer state) are recomputed from the owning source. Plaid resync preserves user-controlled classification, splits, recurring links, and refund links.
 
+A category Claude chose (`categorizationSource: "claude"`) ranks below the owner and the owner's rules. It survives a resync, moves to review if the bank changes the amount or date, and gives way when a rule matches or the bank flags a transfer. Each decision is kept once in `categorizationAudit/claude-{transactionId}`.
+
 If the provider changes source amount/date/status, derived values update and a manually controlled record moves to review. A removed linked refund no longer affects financial totals. A removed original remains an exception requiring review; automatic reassignment is prohibited.
 
 ## Dry-run migration and rollout

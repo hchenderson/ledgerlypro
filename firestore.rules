@@ -139,7 +139,7 @@ service cloud.firestore {
           ])
         && (!data.keys().hasAny(['categorizationSource'])
           || data.categorizationSource in [
-            'manual', 'rule', 'plaid', 'uncategorized'
+            'manual', 'rule', 'claude', 'plaid', 'uncategorized'
           ]);
     }
 

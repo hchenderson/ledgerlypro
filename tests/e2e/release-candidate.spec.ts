@@ -807,3 +807,46 @@ test("owner grants and revokes read-only PIN budget access", async ({ page, brow
   await viewerContext.close();
   await secondContext.close();
 });
+
+test("Claude's suggestions appear for review and can be used", async ({ page }, testInfo) => {
+  const app = initializeApp({ projectId: "ledgerly-release-demo" }, `claude-${testInfo.project.name}-${Date.now()}`);
+  const owner = getFirestore(app).collection("users").doc("release-owner");
+  const entry = (id: string, description: string, overrides = {}) => ({
+    id, description, merchantName: description, date: "2026-11-09T12:00:00.000Z", ledgerDate: "2026-11-09", amount: 42.5, amountMinor: 4250, currency: "USD",
+    type: "expense", category: "Uncategorized", accountId: "checking", source: "plaid", provider: "plaid", providerTransactionId: id, postingStatus: "posted",
+    possibleTransfer: false, classificationLocked: false, categorizationStatus: "needs-categorization", categorizationSource: "uncategorized", ...overrides,
+  });
+  const suggest = (id: string, values: object) => ({ type: "claude-suggestion", transactionId: id, confidence: "medium", createdAt: "2026-11-10T12:00:00.000Z", ...values });
+  const transactions = [
+    entry("claude-paper", "Corner Stationers"),
+    entry("claude-transfer", "Online Payment Thank You"),
+    entry("claude-filed", "Print Shop", { category: "Operations > Fees", categoryId: "fees", categorizationStatus: "auto-categorized", categorizationSource: "claude" }),
+  ];
+  const decisions = [
+    suggest("claude-paper", { kind: "category", categoryId: "supplies", categoryName: "Operations > Supplies", reason: "A stationery shop, but it also sells gifts." }),
+    suggest("claude-transfer", { kind: "transfer", reason: "Looks like a payment to your own credit card." }),
+  ];
+  try {
+    await Promise.all([
+      ...transactions.map((item) => owner.collection("transactions").doc(item.id).set(item)),
+      ...decisions.map((item) => owner.collection("categorizationAudit").doc(`claude-${item.transactionId}`).set(item)),
+    ]);
+    await signIn(page);
+    await page.goto("/transactions/review");
+    await expect(page.getByText("Claude suggests Operations > Supplies.")).toBeVisible();
+    await expect(page.getByText("Claude thinks this is a transfer.")).toBeVisible();
+    await expect(page.getByText("Print Shop")).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath("claude-suggestions.png") });
+    await page.getByRole("button", { name: "Use Operations > Supplies for Corner Stationers" }).click();
+    await expect(page.getByText("Claude suggests Operations > Supplies.")).toHaveCount(0);
+    await expect.poll(async () => (await owner.collection("transactions").doc("claude-paper").get()).data()).toMatchObject({
+      categoryId: "supplies", categorizationSource: "manual", categorizationStatus: "manually-categorized", classificationLocked: true,
+    });
+  } finally {
+    await Promise.all([
+      ...transactions.map((item) => owner.collection("transactions").doc(item.id).delete()),
+      ...decisions.map((item) => owner.collection("categorizationAudit").doc(`claude-${item.transactionId}`).delete()),
+    ]);
+    await deleteApp(app);
+  }
+});
