@@ -17,6 +17,7 @@ let adminDb: FirebaseFirestore.Firestore;
 let reconcilePost: (request: Request) => Promise<Response>;
 let refundPost: (request: Request) => Promise<Response>;
 let refundDelete: (request: Request) => Promise<Response>;
+let possibleTransferPost: (request: Request) => Promise<Response>;
 let rebuildSummariesPost: (request: Request) => Promise<Response>;
 
 const request = (url: string, body: unknown, method = "POST") => new Request(url, {
@@ -80,6 +81,7 @@ beforeAll(async () => {
   adminDb = database;
   ({ POST: reconcilePost } = await import("@/app/api/recurring/reconcile/route"));
   ({ POST: refundPost, DELETE: refundDelete } = await import("@/app/api/refunds/link/route"));
+  ({ POST: possibleTransferPost } = await import("@/app/api/categorization/possible-transfer/route"));
   ({ POST: rebuildSummariesPost } = await import("@/app/api/financial-summaries/rebuild/route"));
 });
 
@@ -167,6 +169,46 @@ describe("trusted reconciliation API paths", () => {
     expect(unlinked?.refundStatus).toBeUndefined();
     expect(unlinked?.categorizationStatus).toBe("needs-review");
     expect((await user.collection("refundAuditEvents").get()).size).toBe(3);
+  });
+
+  it("clears a possible transfer and saves its category together, for the owner's own entries only", async () => {
+    const user = adminDb.collection("users").doc(UID);
+    const stranger = adminDb.collection("users").doc("someone-else");
+    const flagged = (id: string, overrides = {}) => transaction(id, "expense", 1999, {
+      category: "Uncategorized", categoryId: "uncategorized", categorizationStatus: "needs-review", possibleTransfer: true, ...overrides,
+    });
+    await Promise.all([
+      user.collection("categories").doc("building").set({ id: "building", name: "Building", type: "expense", subCategories: [{ id: "repairs", name: "Repairs", subCategories: [] }] }),
+      user.collection("settings").doc("main").set({ primaryAccountId: "checking" }),
+      user.collection("transactions").doc("flagged").set(flagged("flagged", { envelopeId: "reserve" })),
+      user.collection("transactions").doc("matched").set(flagged("matched", { type: "transfer" })),
+      user.collection("transactions").doc("ordinary").set(transaction("ordinary", "expense", 500)),
+      stranger.collection("transactions").doc("theirs").set(flagged("theirs")),
+    ]);
+    const post = (transactionId: string, categoryId = "repairs") => possibleTransferPost(
+      request("http://localhost/api/categorization/possible-transfer", { transactionId, categoryId }),
+    );
+    const read = async (id: string) => (await user.collection("transactions").doc(id).get()).data();
+    const before = await read("flagged");
+
+    expect((await post("flagged", "missing")).status).toBe(409);
+    expect(await read("flagged")).toEqual(before);
+    expect((await post("flagged")).status).toBe(200);
+    expect((await post("flagged")).status).toBe(200);
+    const after = await read("flagged");
+    expect(after).toEqual({
+      ...before, possibleTransfer: false, category: "Building > Repairs", categoryId: "repairs",
+      categorizationStatus: "manually-categorized", categorizationSource: "manual", classificationLocked: true,
+      categorizedAt: after?.categorizedAt, reviewedAt: after?.reviewedAt,
+    });
+    expect((await user.collection("envelopeEvents").doc("transaction-flagged").get()).data()).toMatchObject({ envelopeId: "reserve", amountMinor: 1999 });
+    expect((await user.collection("financialSummaries").doc("year-2026").get()).data()).toMatchObject({ expenses: 24.99 });
+
+    expect((await post("matched")).status).toBe(409);
+    expect((await post("ordinary")).status).toBe(409);
+    expect((await post("theirs")).status).toBe(409);
+    expect((await post("")).status).toBe(400);
+    expect((await stranger.collection("transactions").doc("theirs").get()).data()?.possibleTransfer).toBe(true);
   });
 
   it("rebuilds operational financial summaries from the server-owned ledger path", async () => {
