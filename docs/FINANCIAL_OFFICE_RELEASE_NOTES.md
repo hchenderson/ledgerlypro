@@ -36,16 +36,18 @@ Status: on the local branch `claude/redesign-exploration`. Not pushed, merged or
   small server route, `/api/categorization/possible-transfer`. It clears the flag and saves
   the category together, for the signed-in owner's own entries only. It works under the
   stricter rules.
+- Editing or splitting a bank entry now works under the stricter rules. The bank's date and
+  amount are left as stored unless someone changes them, and then the window explains why
+  that is refused.
+- When the bank resends an entry, or a pending one posts, a category chosen by hand now
+  keeps the entry in the totals. Entries flagged again before this fix are not repaired;
+  choosing the category again in the Edit window clears the flag.
 
 ## Open before release
 
-- **Editing or splitting a bank entry under the stricter rules.** The Edit window rewrites
-  the entry's stored date in a shorter form. The stricter rules treat that as changing the
-  bank's date and refuse the save, for every bank entry whose stored date includes a time.
-  The Edit window also leaves the "possible transfer" flag on. Fix before publishing them.
-- **Bank updates bring the flag back.** When the bank resends an entry, or a pending entry
-  posts, the sync keeps the chosen category but sets "possible transfer" again, so the
-  entry drops out of totals. Found by reading the sync code, which this branch has not changed.
+- **A leftover blank record.** When a pending bank entry that already had a category posts,
+  the sync deletes the pending copy and then writes a "removed" note for it, which leaves a
+  record with no date or amount. Reproduced with made-up data. Not fixed.
 - Publishing the Firestore rules is a separate step from releasing the app.
 - Not tested: a real iPhone, a screen reader, printing on paper, a live bank
   connection, and real answers from Ask Ledgerly.

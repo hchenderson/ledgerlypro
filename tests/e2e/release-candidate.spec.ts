@@ -534,7 +534,7 @@ test("authenticated owner release workflows stay isolated and preserve financial
     await protectedEditSheet.getByRole("button", { name: "Save Changes" }).click();
     await expect(protectedEditSheet).toBeVisible();
     await expect(protectedEditSheet.getByLabel("Amount")).toHaveValue("104");
-    await expect(protectedEditSheet.getByText(/permission|could not be saved/i)).toBeVisible();
+    await expect(protectedEditSheet.getByText("The bank sets this entry's date and amount. Change them back, then save again.")).toBeVisible();
     await protectedEditSheet.getByRole("button", { name: "Cancel" }).click();
     await expect(protectedEditSheet).toBeHidden();
   }

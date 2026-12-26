@@ -15,7 +15,7 @@ export const maxDuration = 300;
 
 const requestSchema = z.object({
   transactionId: z.string().min(1).max(500).refine((id) => !id.includes("/")),
-  categoryId: z.string().min(1).max(500),
+  categoryId: z.string().min(1).max(500).optional(),
 });
 
 class ConflictError extends Error {}
@@ -23,6 +23,8 @@ class ConflictError extends Error {}
 /**
  * The owner chose a category for an entry the bank marked as a possible transfer.
  * `possibleTransfer` is server-owned, so the flag and the category are saved here together.
+ * Without a category, it clears the flag on an entry the owner has already categorized,
+ * which is how an edit or a split finishes.
  */
 export async function POST(request: Request) {
   try {
@@ -41,6 +43,11 @@ export async function POST(request: Request) {
       const current = { ...snapshot.data(), id: snapshot.id } as Transaction;
       if (typeof current.possibleTransfer !== "boolean" || current.type === "transfer" || current.providerRemovedAt) {
         throw new ConflictError("This transaction is not waiting as a possible transfer.");
+      }
+      if (!input.categoryId) {
+        if (current.categorizationStatus !== "manually-categorized") throw new ConflictError("Choose a category first.");
+        write.update(reference, { possibleTransfer: false });
+        return Number(transactionLedgerDate(current).slice(0, 4));
       }
       const path = findCategoryWithPathById(
         input.categoryId,

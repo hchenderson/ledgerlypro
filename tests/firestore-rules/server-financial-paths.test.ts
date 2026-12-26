@@ -204,11 +204,67 @@ describe("trusted reconciliation API paths", () => {
     expect((await user.collection("envelopeEvents").doc("transaction-flagged").get()).data()).toMatchObject({ envelopeId: "reserve", amountMinor: 1999 });
     expect((await user.collection("financialSummaries").doc("year-2026").get()).data()).toMatchObject({ expenses: 24.99 });
 
+    const clearOnly = (transactionId: string) => possibleTransferPost(request("http://localhost/api/categorization/possible-transfer", { transactionId }));
+    await user.collection("transactions").doc("split").set(flagged("split"));
+    expect((await clearOnly("split")).status).toBe(409);
+    await user.collection("transactions").doc("split").update({ categorizationStatus: "manually-categorized", category: "Split transaction" });
+    expect((await clearOnly("split")).status).toBe(200);
+    expect(await read("split")).toMatchObject({ possibleTransfer: false, category: "Split transaction" });
+
     expect((await post("matched")).status).toBe(409);
     expect((await post("ordinary")).status).toBe(409);
     expect((await post("theirs")).status).toBe(409);
     expect((await post("")).status).toBe(400);
     expect((await stranger.collection("transactions").doc("theirs").get()).data()?.possibleTransfer).toBe(true);
+  });
+
+  it("keeps a chosen category in the totals when the bank resends or posts the entry", async () => {
+    vi.stubEnv("PLAID_ENV", "sandbox");
+    vi.stubEnv("PLAID_CLIENT_ID", "synthetic");
+    vi.stubEnv("PLAID_SECRET", "synthetic");
+    vi.stubEnv("PLAID_TOKEN_ENCRYPTION_KEY", Buffer.alloc(32, 7).toString("base64"));
+    const { encryptPlaidAccessToken } = await import("@/lib/plaid-crypto");
+    const { syncPlaidItem } = await import("@/lib/plaid-sync");
+    const { stablePlaidTransactionDocumentId } = await import("@/lib/plaid-mapping");
+    const user = adminDb.collection("users").doc(UID);
+    await Promise.all([
+      user.collection("plaidItems").doc("item").set({ status: "healthy" }),
+      adminDb.collection("plaidSecrets").doc(UID).collection("items").doc("item").set({ encryptedAccessToken: encryptPlaidAccessToken("access-sandbox-synthetic"), environment: "sandbox" }),
+      user.collection("accounts").doc("checking").set({ id: "checking", name: "Checking", type: "checking", plaidItemId: "item", plaidAccountId: "bank-checking", openingBalance: 0 }),
+    ]);
+    const bankEntry = (transaction_id: string, overrides = {}) => ({
+      transaction_id, account_id: "bank-checking", amount: 19.99, date: "2026-11-10", name: "ONLINE TRANSFER HARDWARE", pending: false, pending_transaction_id: null,
+      iso_currency_code: "USD", unofficial_currency_code: null, personal_finance_category: { primary: "TRANSFER_OUT", detailed: "TRANSFER_OUT_ACCOUNT_TRANSFER" }, ...overrides,
+    });
+    const sync = async (updates: { added?: unknown[]; modified?: unknown[]; removed?: unknown[] }) => {
+      const realFetch = globalThis.fetch;
+      globalThis.fetch = (async (url: string) => Response.json(String(url).includes("transactions/sync")
+        ? { added: [], modified: [], removed: [], ...updates, next_cursor: "next", has_more: false }
+        : { accounts: [], item: {} })) as typeof fetch;
+      try { await syncPlaidItem({ uid: UID, plaidItemId: "item", reason: "manual" }); } finally { globalThis.fetch = realFetch; }
+    };
+    const entry = (id: string) => user.collection("transactions").doc(stablePlaidTransactionDocumentId("item", id));
+    const read = async (id: string) => (await entry(id).get()).data();
+    const choose = (id: string) => entry(id).update({
+      category: "Repairs", categoryId: "repairs", possibleTransfer: false,
+      categorizationStatus: "manually-categorized", categorizationSource: "manual", classificationLocked: true,
+    });
+    try {
+      await sync({ added: [bankEntry("resent"), bankEntry("pending", { pending: true }), bankEntry("untouched")] });
+      for (const id of ["resent", "pending", "untouched"]) expect((await read(id))?.possibleTransfer).toBe(true);
+      await choose("resent");
+      await choose("pending");
+      await sync({
+        added: [bankEntry("posted", { pending_transaction_id: "pending" })],
+        modified: [bankEntry("resent", { merchant_name: "Hardware" }), bankEntry("untouched", { merchant_name: "Hardware" })],
+        removed: [{ transaction_id: "pending" }],
+      });
+      expect(await read("resent")).toMatchObject({ categoryId: "repairs", possibleTransfer: false });
+      expect(await read("posted")).toMatchObject({ categoryId: "repairs", possibleTransfer: false });
+      expect((await read("untouched"))?.possibleTransfer).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("rebuilds operational financial summaries from the server-owned ledger path", async () => {

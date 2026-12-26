@@ -28,8 +28,7 @@ import { useCategories } from "@/hooks/use-categories";
 import { useCategorizationRules } from "@/hooks/use-categorization-rules";
 import { useEnvelopes } from "@/hooks/use-envelopes";
 import { useToast } from "@/hooks/use-toast";
-import { useAllTransactions, useTransactionData } from "@/hooks/use-transactions";
-import { authenticatedFetch } from "@/lib/authenticated-fetch";
+import { clearPossibleTransfer, useAllTransactions, useTransactionData } from "@/hooks/use-transactions";
 import { isTransactionReviewable } from "@/lib/categorization";
 import { findCategoryWithPathById } from "@/lib/category-tree";
 import { formatMoney } from "@/lib/format-money";
@@ -75,20 +74,6 @@ export default function ReviewTransactionsPage() {
   const mixed = chosen.some((transaction) => transaction.type !== chosen[0].type);
   const ofType = (type: "income" | "expense") => waiting.filter((transaction) => transaction.type === type);
 
-  // The bank's transfer flag is server-owned, so the server clears it and saves the category together.
-  const categorizePossibleTransfer = async (transactionId: string, categoryId: string) => {
-    if (!user) throw new Error("Sign in to categorize transactions.");
-    const response = await authenticatedFetch(user, "/api/categorization/possible-transfer", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ transactionId, categoryId }),
-    });
-    if (!response.ok) {
-      const payload = (await response.json().catch(() => ({}))) as { error?: string };
-      throw new Error(payload.error ?? "The category was not saved.");
-    }
-  };
-
   const categorize = async (items: Transaction[], categoryId: string) => {
     const path = findCategoryWithPathById(categoryId, categories)?.path.map((item) => item.name).join(" > ");
     if (!path || items.length === 0) return;
@@ -96,7 +81,7 @@ export default function ReviewTransactionsPage() {
     let saved = 0;
     try {
       for (const item of items) {
-        if (item.possibleTransfer) await categorizePossibleTransfer(item.id, categoryId);
+        if (item.possibleTransfer && user) await clearPossibleTransfer(user, item.id, categoryId);
         else await updateTransaction(item.id, { ...reviewedByHand(), categoryId, category: path });
         saved += 1;
       }

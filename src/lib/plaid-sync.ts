@@ -173,6 +173,8 @@ function preserveUserClassification(
     relatedEnvelopeId: existing.relatedEnvelopeId,
     linkedTransactionId: existing.linkedTransactionId,
     type: existing.type,
+    // Once the owner has said it is not a transfer, the bank's guess stays off.
+    possibleTransfer: existing.possibleTransfer === false ? false : incoming.possibleTransfer,
     categorizationStatus: providerChanged
       ? "needs-review" as const
       : existing.categorizationStatus,

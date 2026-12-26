@@ -58,6 +58,7 @@ import {
   allocationsAreComplete,
   canonicalizeTransactionMoney,
 } from "@/lib/transaction-allocations";
+import { transactionEditWrite } from "@/lib/transaction-edit";
 import { transactionLedgerDate } from "@/lib/ledger-date";
 import { canonicalMoneyFields, moneyMinor } from "@/lib/money";
 import { withoutUndefined } from "@/lib/firestore-values";
@@ -573,6 +574,18 @@ export function useTransactionsBeforeYear(
   return { transactions, loading, error };
 }
 
+/** The bank's transfer flag is server-owned, so the server clears it, with the category when one is given. */
+export async function clearPossibleTransfer(user: User, transactionId: string, categoryId?: string) {
+  const response = await authenticatedFetch(user, "/api/categorization/possible-transfer", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ transactionId, categoryId }),
+  });
+  if (response.ok) return;
+  const payload = (await response.json().catch(() => ({}))) as { error?: string };
+  throw new Error(payload.error ?? "The possible transfer mark was not cleared. Save again.");
+}
+
 async function rebuildFinancialSummariesForYear(
   user: User,
   year: number,
@@ -800,7 +813,7 @@ export function TransactionDataProvider({
         primaryAccountId,
       );
       const batch = writeBatch(db);
-      batch.set(newDocRef, nextTransaction);
+      batch.set(newDocRef, transactionEditWrite(null, nextTransaction).values);
       if (event) {
         batch.set(
           doc(envelopeEventCollection(user.uid), event.id),
@@ -1300,14 +1313,33 @@ export function TransactionDataProvider({
           primaryAccountId,
         );
         const batch = writeBatch(db);
-        batch.set(transactionRef, nextTransaction, { merge: true });
+        const { values: written, removeCategoryId, changesBankFields } = transactionEditWrite(
+          previous,
+          nextTransaction,
+          reportingTimeZone,
+        );
+        batch.set(
+          transactionRef,
+          { ...written, ...(removeCategoryId ? { categoryId: deleteField() } : {}) },
+          { merge: true },
+        );
         const eventRef = doc(
           envelopeEventCollection(user.uid),
           `transaction-${id}`,
         );
         if (event) batch.set(eventRef, event);
         else batch.delete(eventRef);
-        await batch.commit();
+        try {
+          await batch.commit();
+        } catch (error) {
+          if (changesBankFields && (error as { code?: string }).code === "permission-denied") {
+            throw new Error("The bank sets this entry's date and amount. Change them back, then save again.");
+          }
+          throw error;
+        }
+        if (previous?.possibleTransfer && values.categorizationStatus === "manually-categorized") {
+          await clearPossibleTransfer(user, id);
+        }
       }
       const years = [
         previous?.date,
@@ -1319,7 +1351,7 @@ export function TransactionDataProvider({
       const nonActiveYears = years.filter((year) => year !== activeYear);
       if (nonActiveYears.length > 0) await rebuildYears(nonActiveYears);
     },
-    [activeYear, primaryAccountId, rebuildYears, user],
+    [activeYear, primaryAccountId, rebuildYears, reportingTimeZone, user],
   );
 
   const deleteTransaction = useCallback(
