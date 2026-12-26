@@ -259,7 +259,7 @@ export default function DashboardPage() {
       {filterCount > 0 ? (
         <p className="text-[0.9375rem]">
           Income and expense figures use {filterCount} category filter{filterCount === 1 ? "" : "s"}. Account balances and budgets do not.{" "}
-          <Link href="/settings" className="text-link">Change filters</Link>
+          <Link href="/settings#home" className="text-link">Change filters</Link>
         </p>
       ) : null}
 

@@ -2,7 +2,6 @@
 "use client";
 
 import { useEffect, useRef } from 'react';
-import { Card } from './ui/card';
 import { cn } from '@/lib/utils';
 
 declare global {
@@ -54,7 +53,7 @@ export function AdBanner({
     }
 
     return (
-        <Card className={cn("flex items-center justify-center bg-secondary/50 max-w-lg w-full h-[90px] m-2 p-0 overflow-hidden", className)}>
+        <div className={cn("m-2 flex h-[90px] w-full max-w-lg items-center justify-center overflow-hidden", className)}>
              <ins ref={adElement} className="adsbygoogle"
                 style={{ display: 'block', width: "100%", height: "100%" }}
                 data-ad-client={process.env.NEXT_PUBLIC_ADSENSE_PUBLISHER_ID}
@@ -62,6 +61,6 @@ export function AdBanner({
                 data-ad-format={format}
                 data-full-width-responsive={responsive.toString()}
             ></ins>
-        </Card>
+        </div>
     );
 }

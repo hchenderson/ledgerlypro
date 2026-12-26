@@ -112,6 +112,13 @@ describe("editing a saved budget", () => {
     expect(budgetUpdateMoneyFields(yearly(3_500_000), { amountMinor: 300_000, period: "monthly", annualAmountMinor: 3_500_000 })).toMatchObject({ annualAmountMinor: 3_600_000 });
   });
 
+  it("adds twelve months up to the exact year when a yearly budget is kept as monthly", () => {
+    const kept = monthly(291_667, { annualAmountMinor: 3_500_000 });
+    const months = Array.from({ length: 12 }, (_, index) => budgetMonthlyMinor(kept, index + 1));
+    expect(months.reduce((sum, value) => sum + value, 0)).toBe(3_500_000);
+    expect(budgetMonthlyMinor(monthly(300_000), 7)).toBe(300_000);
+  });
+
   it("treats one month's budget as its whole year", () => {
     const march = monthly(50_000, { month: 3, annualAmountMinor: 600_000 });
     expect(budgetAnnualMinor(march)).toBe(50_000);

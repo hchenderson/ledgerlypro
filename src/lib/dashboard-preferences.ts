@@ -40,7 +40,7 @@ export const HOME_SECTION_OPTIONS: ReadonlyArray<{
     ],
   },
   { label: "Year to date", cards: ["total-income", "total-expenses", "total-savings"] },
-  { label: "Share of income unspent", cards: ["savings-rate"] },
+  { label: "Savings rate", cards: ["savings-rate"] },
   { label: "Income and expenses chart", cards: ["overview-chart"] },
   { label: "Latest transactions", cards: ["recent-transactions"] },
   { label: "Next 90 days", cards: ["forward-analytics"] },

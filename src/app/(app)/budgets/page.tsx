@@ -19,7 +19,6 @@ import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Segmented } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuth } from "@/hooks/use-auth";
 import { useBudgets } from "@/hooks/use-budgets";
 import { useCategories } from "@/hooks/use-categories";
@@ -364,47 +363,19 @@ function BudgetTableManagementView() {
 }
 
 function BudgetsPageContent() {
-  const { budgetingMode, setBudgetingMode } = useAuth();
-  const { categories } = useCategories();
-
-  if (budgetingMode === "tracking") {
-    return (
-      <div className="space-y-8">
-        <BudgetTableManagementView />
-        <p className="border-t border-rule pt-4 text-[0.9375rem] text-muted-foreground">
-          You are tracking spending against limits. You can also set real money aside in envelopes.{" "}
-          <Link href="/settings#budgeting-method" className="text-link text-foreground">Change budgeting method</Link>
-        </p>
-      </div>
-    );
-  }
+  const { budgetingMode } = useAuth();
+  const [view, setView] = useState<"envelopes" | "limits">("envelopes");
+  const tracking = budgetingMode === "tracking";
 
   return (
-    <Tabs defaultValue="envelopes" className="space-y-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <TabsList className="grid h-auto min-h-11 w-full grid-cols-2 sm:w-auto">
-          <TabsTrigger value="envelopes" className="min-h-10">
-            Envelope plan
-          </TabsTrigger>
-          <TabsTrigger value="limits" className="min-h-10">
-            Spending limits
-          </TabsTrigger>
-        </TabsList>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => void setBudgetingMode("tracking")}
-        >
-          Use tracking mode only
-        </Button>
-      </div>
-      <TabsContent value="envelopes" className="mt-0">
-        <EnvelopePlan categories={categories} />
-      </TabsContent>
-      <TabsContent value="limits" className="mt-0">
-        <BudgetTableManagementView />
-      </TabsContent>
-    </Tabs>
+    <div className="space-y-6">
+      {tracking ? null : <Segmented label="Budget view" value={view} options={[["envelopes", "Envelopes"], ["limits", "Spending limits"]] as const} onChange={setView} />}
+      {tracking || view === "limits" ? <BudgetTableManagementView /> : <EnvelopePlan />}
+      <p className="border-t border-rule pt-4 text-[0.9375rem] text-muted-foreground">
+        {tracking ? "You are tracking spending against limits. You can also set real money aside in envelopes. " : ""}
+        <Link href="/settings#budgeting-method" className="text-link text-foreground">Change budgeting method</Link>
+      </p>
+    </div>
   );
 }
 

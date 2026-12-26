@@ -340,14 +340,9 @@ function AccountDataBoundary({
   if (error && !primaryAccountId) {
     return (
       <div className="flex min-h-dvh items-center justify-center p-6">
-        <div className="max-w-md rounded-xl border bg-card p-6 text-center">
-          <h1 className="font-headline text-xl font-semibold">
-            Accounts could not be prepared
-          </h1>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Your existing data has not been changed. Refresh the page to
-            try again.
-          </p>
+        <div role="alert" className="max-w-md border-l-2 border-destructive pl-4">
+          <h1 className="text-[1.375rem] font-semibold leading-tight">Your accounts could not load</h1>
+          <p className="mt-2">Your records have not changed. Refresh the page to try again.</p>
         </div>
       </div>
     );

@@ -157,10 +157,6 @@
 }
 
 @layer components {
-  .brand-surface {
-    background-color: #285943;
-  }
-
   .ledgerly-app-content {
     padding-bottom: calc(
       var(--ledgerly-mobile-nav-height) + env(safe-area-inset-bottom)

@@ -56,7 +56,7 @@ export function AskLedgerly({
   );
 }
 
-function ChatBody() {
+export function ChatBody() {
   const { user } = useAuth();
   const [messages, setMessages] = React.useState<ChatMessage[]>([
     {

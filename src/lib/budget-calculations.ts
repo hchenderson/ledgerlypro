@@ -41,8 +41,15 @@ export function budgetMonthlyMinor(budget: Budget, month: number): number {
     return distributeAnnualMinor(budgetAnnualMinor(budget))[month - 1];
   }
   if (budget.month !== undefined && budget.month !== month) return 0;
-  if (budget.month !== undefined) return moneyMinor(budget);
-  return moneyMinor(budget);
+  const amount = moneyMinor(budget);
+  if (budget.month !== undefined) return amount;
+  // A yearly allocation kept as monthly: share its cents so the months add up to the year.
+  const annual = budgetAnnualMinor(budget);
+  if (annual !== amount * 12) {
+    const months = distributeAnnualMinor(annual);
+    if (months.includes(amount)) return months[month - 1];
+  }
+  return amount;
 }
 
 export function budgetViewMinor(
