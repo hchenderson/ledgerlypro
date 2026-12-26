@@ -7,71 +7,101 @@
     --ledgerly-mobile-nav-height: 4rem;
     --ledgerly-ad-height: 6.625rem;
 
-    --background: 150 50% 97%; /* Soft white #F0FAF5 */
-    --foreground: 210 16% 12%; /* Charcoal #1A1F24 */
-    --card: 0 0% 100%;
-    --card-foreground: 210 16% 12%;
-    --popover: 0 0% 100%;
-    --popover-foreground: 210 16% 12%;
-    --primary: 153 38% 25%; /* Emerald #285943 */
-    --primary-foreground: 0 0% 100%;
-    --secondary: 150 30% 85%; /* Mint tint #CFE5DA */
-    --secondary-foreground: 153 38% 19%;
-    --muted: 150 30% 93%;
-    --muted-foreground: 210 10% 42%;
-    --accent: 150 30% 89%;
-    --accent-foreground: 153 38% 19%;
-    --destructive: 0 68% 48%;
-    --destructive-foreground: 0 0% 100%;
-    --border: 150 18% 86%;
-    --input: 150 15% 80%;
-    --ring: 153 38% 25%;
-    --chart-1: 153 38% 25%;
-    --chart-2: 221 39% 26%; /* Navy #293A5E */
-    --chart-3: 171 57% 42%;
-    --chart-4: 150 30% 62%;
-    --chart-5: 34 78% 57%;
-    --radius: 0.75rem;
+    --background: 60.0 17.6% 96.7%; /* #F8F8F5 */
+    --foreground: 150.0 9.1% 12.9%; /* #1E2421 */
+    --card: 0.0 0.0% 100.0%; /* #FFFFFF */
+    --card-foreground: 150.0 9.1% 12.9%;
+    --popover: 0.0 0.0% 100.0%; /* #FFFFFF */
+    --popover-foreground: 150.0 9.1% 12.9%;
+    --primary: 153.1 38.0% 25.3%; /* #285943 */
+    --primary-foreground: 0.0 0.0% 100.0%;
+    --secondary: 135.0 21.1% 92.5%; /* #E8F0EA */
+    --secondary-foreground: 150.0 9.1% 12.9%;
+    --muted: 84.0 17.2% 94.3%; /* #F1F3EE */
+    --muted-foreground: 140.0 4.8% 37.1%; /* #5A635D */
+    --accent: 84.0 17.2% 94.3%; /* #F1F3EE */
+    --accent-foreground: 150.0 9.1% 12.9%;
+    --destructive: 8.2 54.5% 39.6%; /* #9C3D2E */
+    --destructive-foreground: 0.0 0.0% 100.0%;
+    --border: 68.6 9.3% 85.3%; /* #DCDDD6 */
+    --input: 120.0 3.1% 55.5%; /* #8A918A */
+    --ring: 153.1 38.0% 25.3%; /* #285943 */
+    --rule: 105.0 4.8% 67.1%; /* #A9AFA7 */
+    --positive: 155.5 55.1% 27.1%; /* #1F6B4C */
+    --warning: 37.9 88.7% 27.6%; /* #855708 */
+    --chart-1: 156.9 59.5% 30.0%; /* #1F7A57 */
+    --chart-2: 38.0 76.9% 42.4%; /* #BF8219 */
+    --chart-3: 215.0 52.0% 43.3%; /* #3565A8 */
+    --chart-4: 16.8 54.0% 49.4%; /* #C2603A */
+    --chart-5: 265.4 33.3% 45.9%; /* #6F4E9C */
+    --sidebar-background: 60.0 17.6% 96.7%;
+    --sidebar-foreground: 150.0 9.1% 12.9%;
+    --sidebar-primary: 153.1 38.0% 25.3%;
+    --sidebar-primary-foreground: 0.0 0.0% 100.0%;
+    --sidebar-accent: 135.0 21.1% 92.5%;
+    --sidebar-accent-foreground: 150.0 9.1% 12.9%;
+    --sidebar-border: 68.6 9.3% 85.3%;
+    --sidebar-ring: 153.1 38.0% 25.3%;
+    --radius: 0.1875rem;
 
-    --sidebar-background: 153 38% 21%;
-    --sidebar-foreground: 150 30% 88%;
-    --sidebar-primary: 0 0% 100%;
-    --sidebar-primary-foreground: 153 38% 21%;
-    --sidebar-accent: 153 31% 29%;
-    --sidebar-accent-foreground: 0 0% 100%;
-    --sidebar-border: 153 31% 31%;
-    --sidebar-ring: 150 30% 78%;
+    /* Row density. The saved view preference sets data-density on <html>. */
+    --row-y: 0.5rem;
+    --table-text: 0.9375rem;
+  }
+
+  html[data-density="compact"] {
+    --row-y: 0.25rem;
+    --table-text: 0.875rem;
+  }
+
+  html[data-density="roomy"] {
+    --row-y: 0.75rem;
+    --table-text: 1rem;
+  }
+
+  @media (max-width: 767px) {
+    html[data-density] {
+      --row-y: 0.75rem;
+      --table-text: 1rem;
+    }
   }
 
   .dark {
-    --background: 221 32% 10%;
-    --foreground: 150 30% 95%;
-    --card: 221 28% 14%;
-    --card-foreground: 150 30% 95%;
-    --popover: 221 28% 13%;
-    --popover-foreground: 150 30% 95%;
-    --primary: 150 40% 68%;
-    --primary-foreground: 153 45% 13%;
-    --secondary: 153 25% 23%;
-    --secondary-foreground: 150 30% 94%;
-    --muted: 221 22% 19%;
-    --muted-foreground: 150 12% 68%;
-    --accent: 153 25% 23%;
-    --accent-foreground: 150 30% 96%;
-    --destructive: 0 62% 38%;
-    --destructive-foreground: 0 0% 100%;
-    --border: 221 20% 23%;
-    --input: 221 20% 30%;
-    --ring: 150 40% 68%;
-
-    --sidebar-background: 153 40% 13%;
-    --sidebar-foreground: 150 25% 82%;
-    --sidebar-primary: 150 40% 75%;
-    --sidebar-primary-foreground: 153 45% 12%;
-    --sidebar-accent: 153 31% 21%;
-    --sidebar-accent-foreground: 0 0% 100%;
-    --sidebar-border: 153 31% 23%;
-    --sidebar-ring: 150 35% 58%;
+    --background: 140.0 7.3% 8.0%; /* #131614 */
+    --foreground: 84.0 10.2% 90.4%; /* #E7E9E4 */
+    --card: 135.0 7.4% 10.6%; /* #191D1A */
+    --card-foreground: 84.0 10.2% 90.4%;
+    --popover: 132.0 7.2% 13.5%; /* #202521 */
+    --popover-foreground: 84.0 10.2% 90.4%;
+    --primary: 149.5 35.2% 64.9%; /* #86C5A5 */
+    --primary-foreground: 150.0 16.7% 7.1%;
+    --secondary: 148.2 20.0% 16.7%; /* #22332A */
+    --secondary-foreground: 84.0 10.2% 90.4%;
+    --muted: 132.0 7.2% 13.5%; /* #202521 */
+    --muted-foreground: 133.3 5.3% 66.5%; /* #A5AEA7 */
+    --accent: 140.0 6.7% 17.6%; /* #2A302C */
+    --accent-foreground: 84.0 10.2% 90.4%;
+    --destructive: 12.1 71.2% 72.7%; /* #EB9C88 */
+    --destructive-foreground: 150.0 16.7% 7.1%;
+    --border: 140.0 6.0% 19.6%; /* #2F3531 */
+    --input: 138.0 4.7% 42.0%; /* #667069 */
+    --ring: 149.5 35.2% 64.9%; /* #86C5A5 */
+    --rule: 138.0 4.7% 42.0%; /* #667069 */
+    --positive: 149.2 39.1% 63.9%; /* #7FC7A2 */
+    --warning: 38.7 64.0% 62.9%; /* #DDB264 */
+    --chart-1: 155.8 44.0% 44.1%; /* #3FA27A */
+    --chart-2: 37.1 63.3% 47.1%; /* #C48A2C */
+    --chart-3: 215.4 55.5% 58.6%; /* #5B8BD0 */
+    --chart-4: 17.5 54.0% 53.9%; /* #C96F4A */
+    --chart-5: 264.2 41.2% 63.3%; /* #9A7BC8 */
+    --sidebar-background: 140.0 7.3% 8.0%;
+    --sidebar-foreground: 84.0 10.2% 90.4%;
+    --sidebar-primary: 149.5 35.2% 64.9%;
+    --sidebar-primary-foreground: 150.0 16.7% 7.1%;
+    --sidebar-accent: 148.2 20.0% 16.7%;
+    --sidebar-accent-foreground: 84.0 10.2% 90.4%;
+    --sidebar-border: 140.0 6.0% 19.6%;
+    --sidebar-ring: 149.5 35.2% 64.9%;
   }
 
   * {
@@ -86,9 +116,6 @@
   body {
     min-height: 100dvh;
     @apply bg-background font-body text-foreground antialiased;
-    background-image:
-      radial-gradient(circle at 0 0, hsl(var(--secondary) / 0.32), transparent 28rem),
-      linear-gradient(to bottom, hsl(var(--background)), hsl(var(--background)));
   }
 
   button,
@@ -132,16 +159,6 @@
 @layer components {
   .brand-surface {
     background-color: #285943;
-    background-image:
-      radial-gradient(circle at 92% 8%, rgba(207, 229, 218, 0.2), transparent 18rem),
-      linear-gradient(145deg, #285943 0%, #174431 100%);
-  }
-
-  .brand-grid {
-    background-image:
-      linear-gradient(rgba(40, 89, 67, 0.04) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(40, 89, 67, 0.04) 1px, transparent 1px);
-    background-size: 32px 32px;
   }
 
   .ledgerly-app-content {
@@ -176,27 +193,6 @@
     );
   }
 
-  .ledgerly-chat-fab {
-    right: max(1rem, env(safe-area-inset-right));
-    bottom: max(1rem, env(safe-area-inset-bottom));
-    transition:
-      right 200ms ease,
-      bottom 200ms ease;
-  }
-
-  body.ledgerly-app-shell .ledgerly-chat-fab {
-    bottom: calc(
-      var(--ledgerly-mobile-nav-height) + env(safe-area-inset-bottom) + 1rem
-    );
-  }
-
-  body.ledgerly-app-shell.ledgerly-app-shell--with-ads .ledgerly-chat-fab {
-    bottom: calc(
-      var(--ledgerly-mobile-nav-height) + var(--ledgerly-ad-height) +
-        env(safe-area-inset-bottom) + 1rem
-    );
-  }
-
   @media (min-width: 768px) {
     .ledgerly-app-content {
       padding-bottom: 0;
@@ -213,14 +209,16 @@
     .ledgerly-mobile-sticky-action {
       bottom: auto;
     }
+  }
 
-    body.ledgerly-app-shell .ledgerly-chat-fab {
-      right: 1.25rem;
-      bottom: 1.25rem;
-    }
+  /* Figures line up in columns everywhere, not only where a class asks for it. */
+  table,
+  .font-code,
+  .tabular-nums {
+    font-variant-numeric: tabular-nums lining-nums;
+  }
 
-    body.ledgerly-app-shell.ledgerly-app-shell--with-ads .ledgerly-chat-fab {
-      bottom: calc(var(--ledgerly-ad-height) + 1rem);
-    }
+  .text-link {
+    @apply underline decoration-rule underline-offset-[3px] hover:decoration-current;
   }
 }

@@ -4,6 +4,7 @@ import Link from "next/link";
 import {
   AlertCircle,
   ArrowDownToLine,
+  ArrowRightLeft,
   BarChart3,
   BookOpenText,
   Bot,
@@ -17,7 +18,6 @@ import {
   ListChecks,
   LockKeyhole,
   PieChart,
-  Receipt,
   RefreshCw,
   Settings,
   ShieldCheck,
@@ -104,7 +104,7 @@ const quickStartSteps = [
   {
     title: "Check your results",
     description:
-      "Use Dashboard for today, Reports for a selected period, and Compare to place two matching periods side by side.",
+      "Use Home for today, Reports for a selected period, and Compare to place two matching periods side by side.",
     href: "/reports",
     action: "Open Reports",
     icon: BarChart3,
@@ -124,13 +124,13 @@ const monthlyRoutine = [
 const pageGuides = [
   {
     value: "dashboard",
-    title: "Dashboard — your current financial picture",
+    title: "Home — your current financial picture",
     icon: PieChart,
     body: [
       "Use the year and account selectors at the top before interpreting any number.",
       "Income, expenses, and net cash flow include financial transactions—not internal transfers.",
       "In Envelope or Hybrid mode, the envelope snapshot shows available, reserved, underfunded, and overspent money.",
-      "Treat the dashboard as a summary. Open the source page whenever a number needs investigation.",
+      "Needs attention lists everything still open. Select a line to go to it. Open the source page whenever a number needs investigation.",
     ],
   },
   {
@@ -148,7 +148,7 @@ const pageGuides = [
   {
     value: "transactions",
     title: "Transactions — what happened",
-    icon: Receipt,
+    icon: ArrowRightLeft,
     body: [
       "Income adds money; expenses remove money; transfers move money between two of your accounts.",
       "The category answers why money was received or spent. The account answers where it was received or spent.",
@@ -208,9 +208,8 @@ const pageGuides = [
     title: "AI tools — assistance with human review",
     icon: Bot,
     body: [
-      "Chat can explain patterns and help you think through options based on the data available to it. Projection totals are calculated by Ledgerly first; AI explains those totals rather than replacing them.",
-      "Receipt Scanner can extract transaction details, but you should verify the merchant, amount, date, account, category, and envelope before saving.",
-      "AI output can be incomplete or incorrect. Use it for assistance, never as a replacement for statements, receipts, professional advice, or your own judgment.",
+      "Ask Ledgerly, at the top of every page, can explain patterns and help you think through options based on the data available to it. Projection totals are calculated by Ledgerly first; AI explains those totals rather than replacing them.",
+      "AI output can be incomplete or incorrect. Use it for assistance, never as a replacement for statements, professional advice, or your own judgment.",
       "Local AI features require the Firebase Admin credential described in README local setup; the hosted app uses its configured backend environment.",
     ],
   },
@@ -690,7 +689,7 @@ export default function HowToUsePage() {
           </div>
           <div className="flex flex-col gap-2 sm:flex-row">
             <Button asChild variant="secondary">
-              <Link href="/dashboard">Go to Dashboard</Link>
+              <Link href="/dashboard">Go to Home</Link>
             </Button>
             <Button asChild variant="outline" className="border-primary-foreground/30 bg-transparent text-primary-foreground hover:bg-primary-foreground/10 hover:text-primary-foreground">
               <Link href="/chat">

@@ -4,7 +4,7 @@
 
 - User Authentication: Secure user sign-in/sign-up with Email/Google/Apple via Firebase Authentication.
 - Dashboard: Display current balance, total income, and total expenses. Include a '+ Transaction' button for quick entry.
-- Transaction Management: Add, edit, and delete income or expense transactions with fields for date, amount, category, and notes. Option to attach receipt images.
+- Transaction Management: Add, edit, and delete income or expense transactions with fields for date, amount, category, and notes.
 - Category Management: Preloaded and custom income/expense categories for detailed tracking.
 - Reporting: Generate monthly income vs. expense charts, category breakdown pie charts, and trend lines across time.
 - Data Export: Export transaction data in CSV/PDF format for tax purposes.

@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { RELEASE_PROJECT_ID, seedReleaseFixture } from "./seed-emulators";
@@ -29,6 +30,14 @@ const env = {
   PLAID_ENV: "sandbox",
 };
 
+/** The day the seeded ledger is written for. Playwright and the app share it. */
+const TEST_NOW = "2026-11-10T17:00:00.000Z";
+const testEnv = { ...env, LEDGERLY_TEST_NOW: TEST_NOW };
+const appEnv = {
+  ...testEnv,
+  NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --require ${path.resolve("scripts/release-test/fixed-clock.cjs")}`.trim(),
+};
+
 async function main() {
   for (const [key, expected] of Object.entries(required)) {
     if (process.env[key] !== expected) throw new Error(`${key} must equal ${expected}.`);
@@ -44,7 +53,7 @@ async function main() {
   process.on("SIGTERM", stop);
 
   try {
-    app = spawn("npm", ["run", "dev"], { env, stdio: ["ignore", "pipe", "pipe"] });
+    app = spawn("npm", ["run", "dev"], { env: appEnv, stdio: ["ignore", "pipe", "pipe"] });
     app.stdout?.on("data", (chunk) => process.stdout.write(`[app] ${chunk}`));
     app.stderr?.on("data", (chunk) => process.stderr.write(`[app] ${chunk}`));
     const deadline = Date.now() + 90_000;
@@ -67,7 +76,6 @@ async function main() {
       "/reports",
       "/reports/eoy",
       "/transactions",
-      "/receipt-scanner",
       "/recurring",
       "/settings",
       "/budgets",
@@ -82,7 +90,7 @@ async function main() {
     if (process.env.LEDGERLY_E2E_GREP) {
       playwrightArgs.push("--grep", process.env.LEDGERLY_E2E_GREP);
     }
-    const playwright = spawn("npx", playwrightArgs, { env, stdio: "inherit" });
+    const playwright = spawn("npx", playwrightArgs, { env: testEnv, stdio: "inherit" });
     const exitCode = await new Promise<number>((resolve) => playwright.on("exit", (code) => resolve(code ?? 1)));
     if (exitCode !== 0) process.exitCode = exitCode;
   } finally {

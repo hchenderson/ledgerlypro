@@ -29,38 +29,47 @@ async function signIn(page: Page) {
     }
   }
   await expect(page).toHaveURL(/\/dashboard$/);
-  await expect(page.getByText("Dashboard", { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
 }
 
+// The seeded ledger and the dates these tests pick are fixed, so the browser's
+// calendar has to be fixed too. Without this the suite fails as months pass.
+const SUITE_TIME = new Date(process.env.LEDGERLY_TEST_NOW ?? "2026-11-10T17:00:00.000Z");
+
+test.beforeEach(async ({ context }) => {
+  await context.clock.setSystemTime(SUITE_TIME);
+});
+
 const layoutOptions = [
-  ["Clarified", "clarified"],
-  ["Desk", "bookkeepers-desk"],
-  ["Brief", "financial-brief"],
+  ["Standard", "clarified"],
+  ["Compact", "bookkeepers-desk"],
+  ["Roomy", "financial-brief"],
 ] as const;
 
-async function chooseLayout(page: Page, label: (typeof layoutOptions)[number][0]) {
+async function openDisplay(page: Page) {
+  if ((page.viewportSize()?.width ?? 1280) < 768) {
+    await page.getByRole("button", { name: "Open all navigation" }).click();
+  }
+  await page.getByRole("button", { name: "Display", exact: true }).click();
   await expect(page.getByTestId("view-switcher")).toBeVisible();
-  const fullLabel =
-    label === "Clarified"
-      ? "Ledgerly Clarified"
-      : label === "Desk"
-        ? "Bookkeeper’s Desk"
-        : "Financial Brief";
-  if ((page.viewportSize()?.width ?? 1280) >= 640) {
-    await page.getByRole("button", { name: label, exact: true }).click();
-  } else {
-    await page.getByRole("combobox", { name: "View" }).click();
-    await page.getByRole("option", { name: fullLabel, exact: true }).click();
+}
+
+async function closeDisplay(page: Page) {
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("view-switcher")).toBeHidden();
+  if ((page.viewportSize()?.width ?? 1280) < 768) {
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: "Navigation Menu" })).toBeHidden();
   }
+}
+
+async function chooseLayout(page: Page, label: (typeof layoutOptions)[number][0]) {
+  await openDisplay(page);
+  const option = page.getByTestId("view-switcher").getByRole("button", { name: label, exact: true });
+  await option.click();
   await expect(page.getByTestId("view-switcher")).toHaveAttribute("data-saving", "false");
-  if ((page.viewportSize()?.width ?? 1280) >= 640) {
-    await expect(page.getByRole("button", { name: label, exact: true })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-  } else {
-    await expect(page.getByRole("combobox", { name: "View" })).toContainText(fullLabel);
-  }
+  await expect(option).toHaveAttribute("aria-pressed", "true");
+  await closeDisplay(page);
 }
 
 function financialListenerStarts(page: Page) {
@@ -182,12 +191,12 @@ test("production layouts preserve prepared data, page state, preference, and fin
   await page.reload();
   await hideNextDevChrome(page);
   await expect(page.locator('[data-layout="financial-brief"]').first()).toBeVisible();
-  await expect(page.getByRole("button", { name: "Brief", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("html")).toHaveAttribute("data-density", "roomy");
 
   await page.goto("/transactions");
   await hideNextDevChrome(page);
   await page.getByLabel("Category filter").click();
-  await page.getByRole("option", { name: "Expense · Operations", exact: true }).click();
+  await page.getByRole("option", { name: /^Operations\s+Expense$/ }).click();
   const transactionIds = async () =>
     page.locator("[data-transaction-id]").evaluateAll((elements) =>
       [...new Set(elements.map((element) => element.getAttribute("data-transaction-id")))]
@@ -218,7 +227,7 @@ test("production layouts preserve prepared data, page state, preference, and fin
   expect(briefIds).toEqual(["recurring-actual"]);
   const transactionListenerBaseline = listenerStarts.size;
 
-  await chooseLayout(page, "Desk");
+  await chooseLayout(page, "Compact");
   await expect(page.getByLabel("Search transactions")).toHaveValue("recurring-actual");
   expect(await transactionIds()).toEqual(briefIds);
   await page.setViewportSize({ width: 1180, height: 820 });
@@ -228,12 +237,12 @@ test("production layouts preserve prepared data, page state, preference, and fin
   await expect(page.getByTestId("transaction-inspector")).toContainText("recurring-actual");
   const inspectorCategory = page.getByTestId("transaction-inspector").getByRole("combobox");
   await inspectorCategory.click();
-  await page.getByRole("option", { name: "Operations > Fees", exact: true }).click();
+  await page.getByRole("option", { name: /^Fees\s+Operations/ }).click();
   await expect(inspectorCategory).toContainText("Fees");
-  await chooseLayout(page, "Clarified");
+  await chooseLayout(page, "Standard");
   await expect(page.getByLabel("Search transactions")).toHaveValue("recurring-actual");
   expect(await transactionIds()).toEqual(briefIds);
-  await chooseLayout(page, "Desk");
+  await chooseLayout(page, "Compact");
   await expect(page.getByTestId("transaction-inspector")).toContainText("recurring-actual");
   await expect(page.getByTestId("transaction-inspector").getByRole("combobox")).toContainText("Fees");
   await page.getByLabel("Search transactions").fill("");
@@ -305,7 +314,7 @@ test("production layouts preserve prepared data, page state, preference, and fin
   await page.waitForTimeout(300);
   expect(listenerStarts.size).toBe(reportListenerBaseline);
 
-  await chooseLayout(page, "Clarified");
+  await chooseLayout(page, "Standard");
 });
 
 async function latestPortalPin(email: string, excludedChallengeIds: string[] = []) {
@@ -351,7 +360,7 @@ async function expirePortalChallenge(challengeId: string) {
   const app = initializeApp({ projectId: "ledgerly-release-demo" }, `portal-expire-${Date.now()}-${Math.random()}`);
   try {
     await getFirestore(app).collection("budgetPortalChallenges").doc(challengeId).update({
-      expiresAt: Timestamp.fromMillis(Date.now() - 1),
+      expiresAt: Timestamp.fromMillis(SUITE_TIME.getTime() - 60_000),
     });
   } finally {
     await deleteApp(app);
@@ -371,7 +380,7 @@ test("authenticated owner release workflows stay isolated and preserve financial
   });
 
   await signIn(page);
-  await chooseLayout(page, "Clarified");
+  await chooseLayout(page, "Standard");
 
   await page.goto("/reports");
   await page.getByRole("tab", { name: "Yearly" }).click();
@@ -389,7 +398,7 @@ test("authenticated owner release workflows stay isolated and preserve financial
   await page.goto("/budgets");
   await expect(page.getByRole("heading", { name: "Budgets" })).toBeVisible();
   await expect(page.getByText("November 2026", { exact: true })).toBeVisible();
-  await expect(page.getByText("$103.00", { exact: true })).toHaveCount(2);
+  await expect(page.getByText("$103.00", { exact: true })).toHaveCount(3);
 
   await page.goto("/reports");
   await page.getByRole("tab", { name: "Advanced" }).click();
@@ -444,7 +453,7 @@ test("authenticated owner release workflows stay isolated and preserve financial
   await transactionSheet.getByLabel("Description").fill("E2E Manual Expense");
   await transactionSheet.getByLabel("Amount").fill("25.50");
   await transactionSheet.getByRole("combobox").nth(1).click({ force: true });
-  await page.getByRole("option", { name: "Supplies" }).click();
+  await page.getByRole("option", { name: /^Supplies\s/ }).click();
   await transactionSheet.getByRole("button", { name: "Create Transaction" }).click();
   await expect(transactionSheet).toBeHidden({ timeout: 45_000 });
 
@@ -478,37 +487,26 @@ test("authenticated owner release workflows stay isolated and preserve financial
   await expect(transferSheet).toBeHidden({ timeout: 45_000 });
 
   await page.getByRole("button", { name: "Import", exact: true }).click();
-  const importDialog = page.getByRole("dialog", { name: "Step 1: Upload CSV" });
+  const importDialog = page.getByRole("dialog", { name: "Import transactions" });
   await importDialog.locator('input[type="file"]').setInputFiles({
     name: "release-import.csv",
     mimeType: "text/csv",
-    buffer: Buffer.from("date,description,credit,debit,category\n2026-03-01,E2E CSV Income,50,,Giving\n"),
+    buffer: Buffer.from(
+      "date,description,credit,debit,category\n2026-03-01,E2E CSV Income,50,,Giving\nnot a date,E2E CSV Broken,20,,Giving\n",
+    ),
   });
-  await importDialog.getByRole("button", { name: "Upload & Continue" }).click();
-  await page.getByRole("button", { name: "Review Data" }).click();
-  await expect(page.getByRole("dialog", { name: "Step 3: Review & Confirm" })).toBeVisible();
-  await page.getByRole("button", { name: "Confirm & Import" }).click();
-  await expect(page.getByRole("dialog", { name: "Step 3: Review & Confirm" })).toBeHidden({ timeout: 45_000 });
+  await importDialog.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Check rows" }).click();
+  const importCheck = page.getByRole("dialog", { name: "Check the rows" });
+  // A row that cannot be read is shown, never dropped.
+  await expect(importCheck.locator('input[value="E2E CSV Broken"]').or(importCheck.getByText("E2E CSV Broken")).first()).toBeVisible();
+  await page.screenshot({ path: "artifacts/import-check.png" });
+  await importCheck.getByRole("button", { name: "Add 1 transaction" }).click();
+  await expect(importCheck).toBeHidden({ timeout: 45_000 });
   await expect(page.getByRole("cell", { name: "E2E CSV Income", exact: true })).toBeVisible({ timeout: 30_000 });
 
-  await page.goto("/receipt-scanner");
-  await page.locator('input[type="file"]').setInputFiles({
-    name: "synthetic-receipt.png",
-    mimeType: "image/png",
-    buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2nWQAAAAASUVORK5CYII=", "base64"),
-  });
-  await page.getByRole("button", { name: "Scan with AI" }).click();
-  await expect(page.getByText("Synthetic Receipt Vendor")).toBeVisible({ timeout: 75_000 });
-  await page.getByRole("button", { name: "Create Transaction" }).click();
-  const receiptSheet = page.getByRole("dialog", { name: "New Transaction" });
-  await expect(receiptSheet.getByRole("textbox", { name: "Date" })).toHaveValue("02/20/2026");
-  await receiptSheet.getByRole("radio", { name: "Expense" }).click();
-  await receiptSheet.getByRole("combobox", { name: "Category" }).click();
-  await page.getByRole("option", { name: "Supplies" }).click();
-  await expect(receiptSheet.getByRole("combobox", { name: "Category" })).toContainText("Supplies");
-  await receiptSheet.getByRole("button", { name: "Create Transaction" }).click();
-  await expect(receiptSheet).toBeHidden({ timeout: 45_000 });
-  await expect(page.getByText("Synthetic Receipt Vendor")).toBeHidden();
+  const removedPage = await page.request.get("/receipt-scanner");
+  expect(removedPage.status()).toBe(404);
 
   await page.goto("/recurring");
   const confirmedRecurring = page.getByText("Confirmed links (1)");
@@ -597,7 +595,7 @@ test("owner grants and revokes read-only PIN budget access", async ({ page, brow
   });
   expect(forbiddenOwnerApi.status).toBe(401);
 
-  const beforeRefreshResponse = viewerPage.waitForResponse((response) => response.url().endsWith("/api/budget-portal/summary"));
+  const beforeRefreshResponse = viewerPage.waitForResponse((response) => new URL(response.url()).pathname === "/api/budget-portal/summary");
   await viewerPage.getByRole("button", { name: "Refresh" }).click();
   const beforeRefresh = await (await beforeRefreshResponse).json() as { budgets: Array<{ name: string; spendingMinor: number }> };
   const beforeSupplies = beforeRefresh.budgets.find((budget) => budget.name.endsWith("Supplies"))?.spendingMinor;
@@ -622,7 +620,7 @@ test("owner grants and revokes read-only PIN budget access", async ({ page, brow
   } finally {
     await deleteApp(dbApp);
   }
-  const afterRefreshResponse = viewerPage.waitForResponse((response) => response.url().endsWith("/api/budget-portal/summary"));
+  const afterRefreshResponse = viewerPage.waitForResponse((response) => new URL(response.url()).pathname === "/api/budget-portal/summary");
   await viewerPage.getByRole("button", { name: "Refresh" }).click();
   const afterRefresh = await (await afterRefreshResponse).json() as { budgets: Array<{ name: string; spendingMinor: number }> };
   expect(afterRefresh.budgets.find((budget) => budget.name.endsWith("Supplies"))?.spendingMinor).toBe(beforeSupplies! + 1000);

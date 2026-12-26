@@ -45,7 +45,7 @@ import {
 import { PlaidConnectionsCard } from '@/components/plaid/plaid-connections-card';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
-    DASHBOARD_CARD_OPTIONS,
+    HOME_SECTION_OPTIONS,
     DEFAULT_DASHBOARD_PREFERENCES,
     type DashboardCardId,
 } from '@/lib/dashboard-preferences';
@@ -288,14 +288,14 @@ export default function SettingsPage() {
                 excludedCategoryKeys: dashboardExcludedCategories,
             });
             toast({
-                title: 'Dashboard saved',
+                title: 'Home saved',
                 description: 'Your card and category choices are now active on every device.',
             });
         } catch (error) {
             console.error('Could not save dashboard preferences', error);
             toast({
                 variant: 'destructive',
-                title: 'Dashboard settings were not saved',
+                title: 'Home settings were not saved',
                 description: 'Please try again.',
             });
         } finally {
@@ -404,7 +404,7 @@ export default function SettingsPage() {
                         <div className="space-y-0.5">
                             <Label htmlFor="show-instructions" className="cursor-pointer text-base">Show Instructions</Label>
                             <p id="show-instructions-help" className="text-sm text-muted-foreground">
-                                Display the "Getting Started" guide on your dashboard.
+                                Display the "Getting Started" guide on Home.
                             </p>
                         </div>
                         <Switch
@@ -482,26 +482,26 @@ export default function SettingsPage() {
                 </Card>
                 <Card>
                     <CardHeader className="p-4 sm:p-6">
-                        <CardTitle>Dashboard cards</CardTitle>
+                        <CardTitle>Home</CardTitle>
                         <CardDescription>
-                            Choose what appears on the Dashboard and which categories feed its cash-flow figures.
+                            Choose what appears on Home and which categories count in its income and expense figures.
                         </CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-6 px-4 pb-4 sm:px-6 sm:pb-6">
                         <div className="space-y-3">
                             <div>
-                                <Label>Cards and sections shown</Label>
-                                <p className="text-sm text-muted-foreground">Turn off anything you do not need. You can restore every card at any time.</p>
+                                <Label>Sections shown</Label>
+                                <p className="text-sm text-muted-foreground">Needs attention and the year budget always show.</p>
                             </div>
                             <div className="grid gap-2 sm:grid-cols-2">
-                                {DASHBOARD_CARD_OPTIONS.map((option) => (
-                                    <Label key={option.id} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border px-3 py-2 font-normal">
+                                {HOME_SECTION_OPTIONS.map((option) => (
+                                    <Label key={option.label} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border px-3 py-2 font-normal">
                                         <Checkbox
-                                            checked={dashboardCards.includes(option.id)}
+                                            checked={option.cards.some((id) => dashboardCards.includes(id))}
                                             onCheckedChange={(checked) => {
                                                 setDashboardCards((current) => checked
-                                                    ? [...new Set([...current, option.id])]
-                                                    : current.filter((id) => id !== option.id));
+                                                    ? [...new Set([...current, ...option.cards])]
+                                                    : current.filter((id) => !option.cards.includes(id)));
                                             }}
                                         />
                                         {option.label}
@@ -540,11 +540,11 @@ export default function SettingsPage() {
                             </div>
                         </div>
                         <p className="rounded-lg border bg-muted/30 p-3 text-sm text-muted-foreground">
-                            Category choices affect income, expenses, savings, savings rate, monthly figures, and the income-versus-expense chart. Current Balance and Last Updated remain based on all posted account activity so they continue to represent the real account record.
+                            These choices change income and expense figures and the chart. Account balances, budgets and the transactions date always use every posted transaction.
                         </p>
                         <div className="flex flex-col gap-2 sm:flex-row">
                             <Button onClick={() => void saveDashboardPreferences()} disabled={savingDashboard}>
-                                {savingDashboard ? 'Saving…' : 'Save dashboard'}
+                                {savingDashboard ? 'Saving…' : 'Save Home'}
                             </Button>
                             <Button
                                 type="button"

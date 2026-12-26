@@ -1,4 +1,5 @@
 import type {Config} from 'tailwindcss';
+import colors from 'tailwindcss/colors';
 import tailwindcssAnimate from 'tailwindcss-animate';
 import typographyPlugin from '@tailwindcss/typography';
 
@@ -12,9 +13,11 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        body: ['Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'],
-        headline: ['Montserrat', 'Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'],
-        code: ['Source Code Pro', 'monospace'],
+        body: ['"Source Sans 3"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        headline: ['"Source Sans 3"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        // Money uses the text face with tabular figures, set in globals.css.
+        code: ['"Source Sans 3"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        document: ['"Source Serif 4"', 'Georgia', 'serif'],
       },
       colors: {
         background: 'hsl(var(--background))',
@@ -50,6 +53,13 @@ export default {
         border: 'hsl(var(--border))',
         input: 'hsl(var(--input))',
         ring: 'hsl(var(--ring))',
+        rule: 'hsl(var(--rule))',
+        positive: 'hsl(var(--positive))',
+        warning: 'hsl(var(--warning))',
+        // Older screens name palette shades for gains and warnings. Pointing the
+        // text shades at the tokens keeps them readable in light and dark.
+        emerald: { ...colors.emerald, 600: 'hsl(var(--positive) / <alpha-value>)', 700: 'hsl(var(--positive) / <alpha-value>)' },
+        amber: { ...colors.amber, 600: 'hsl(var(--warning) / <alpha-value>)', 700: 'hsl(var(--warning) / <alpha-value>)' },
         brand: {
           emerald: '#285943',
           navy: '#293A5E',
@@ -76,9 +86,20 @@ export default {
         },
       },
       borderRadius: {
-        lg: 'calc(var(--radius) + 4px)',
+        '2xl': 'calc(var(--radius) + 2px)',
+        xl: 'calc(var(--radius) + 2px)',
+        lg: 'var(--radius)',
         md: 'var(--radius)',
-        sm: 'calc(var(--radius) - 4px)',
+        sm: '2px',
+      },
+      // Only things that float above the page cast a shadow.
+      boxShadow: {
+        sm: 'none',
+        DEFAULT: 'none',
+        md: '0 4px 14px rgb(0 0 0 / 0.14)',
+        lg: '0 10px 32px rgb(0 0 0 / 0.18)',
+        xl: '0 10px 32px rgb(0 0 0 / 0.18)',
+        '2xl': '0 10px 32px rgb(0 0 0 / 0.18)',
       },
       keyframes: {
         'accordion-down': {

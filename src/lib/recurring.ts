@@ -115,6 +115,22 @@ export function recurringOccurrenceDatesBetween(
   return dates;
 }
 
+/**
+ * The next scheduled date on or after `today`, as a local calendar day.
+ * `lastAddedDate` is not used: it marks how far ahead occurrences have been
+ * prepared, which is months past the next payment.
+ */
+export function nextRecurringDate(
+  recurring: Parameters<typeof recurringOccurrenceDatesBetween>[0],
+  today: Date,
+): Date | null {
+  const limit = new Date(today.getFullYear() + 1, today.getMonth(), today.getDate() + 1);
+  const startYear = Number(recurring.startDate.slice(0, 4));
+  const end = startYear > today.getFullYear() ? new Date(startYear + 1, 0, 1) : limit;
+  const [next] = recurringOccurrenceDatesBetween(recurring, today, end);
+  return next ? new Date(next.getUTCFullYear(), next.getUTCMonth(), next.getUTCDate()) : null;
+}
+
 export function recurringOccurrenceFromSchedule(
   recurring: RecurringTransaction,
   dueDate: Date,

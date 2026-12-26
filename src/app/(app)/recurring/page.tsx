@@ -3,6 +3,7 @@
 "use client";
 
 import { useState, useMemo } from 'react';
+import { nextRecurringDate } from "@/lib/recurring";
 import { useCategories } from '@/hooks/use-categories';
 import { useRecurringTransactions } from '@/hooks/use-recurring-transactions';
 import { useAccounts } from '@/hooks/use-accounts';
@@ -40,7 +41,7 @@ import { CalendarIcon } from 'lucide-react';
 import { Calendar } from '@/components/ui/calendar';
 import { cn } from '@/lib/utils';
 import { RecurringReconciliationReview } from '@/components/recurring/reconciliation-review';
-import { format, addDays, addWeeks, addMonths, addYears, parseISO, isBefore, startOfToday } from 'date-fns';
+import { format, parseISO, startOfToday } from 'date-fns';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Badge } from '@/components/ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -325,31 +326,7 @@ function RecurringDialog({ transaction, onSave, children, isReadOnly }: { transa
 }
 
 function calculateNextOccurrence(rt: RecurringTransaction): Date {
-  const today = startOfToday();
-  const startDate = parseISO(rt.startDate);
-
-  let nextDate = startDate;
-  
-  if (rt.lastAddedDate) {
-    nextDate = parseISO(rt.lastAddedDate);
-    switch (rt.frequency) {
-        case 'daily':   nextDate = addDays(nextDate, 1); break;
-        case 'weekly':  nextDate = addWeeks(nextDate, 1); break;
-        case 'monthly': nextDate = addMonths(nextDate, 1); break;
-        case 'yearly':  nextDate = addYears(nextDate, 1); break;
-    }
-  }
-
-  while (isBefore(nextDate, today)) {
-    switch (rt.frequency) {
-      case 'daily':   nextDate = addDays(nextDate, 1); break;
-      case 'weekly':  nextDate = addWeeks(nextDate, 1); break;
-      case 'monthly': nextDate = addMonths(nextDate, 1); break;
-      case 'yearly':  nextDate = addYears(nextDate, 1); break;
-    }
-  }
-
-  return nextDate;
+  return nextRecurringDate(rt, startOfToday()) ?? parseISO(rt.startDate);
 }
 
 function RecurringPageContent() {

@@ -32,13 +32,13 @@ export function YearSwitcher() {
       <DropdownMenuTrigger asChild>
         <Button
           variant="outline"
-          className="h-11 w-[112px] justify-start px-3 md:h-10 md:w-[180px] md:px-4"
+          className="h-11 w-[112px] justify-start px-3 md:h-9 md:w-auto md:gap-2"
           aria-label={`Select reporting year. Currently ${activeYear}`}
         >
           <Calendar className="mr-1.5 h-4 w-4 md:mr-2" />
           <span className="font-semibold">{activeYear}</span>
           {activeYear === currentSystemYear && (
-            <span className="ml-auto hidden text-xs text-muted-foreground md:inline">Current</span>
+            <span className="ml-auto hidden text-xs text-muted-foreground lg:inline">Current</span>
           )}
           <ChevronDown className="ml-auto h-3.5 w-3.5 shrink-0 text-muted-foreground md:hidden" />
         </Button>

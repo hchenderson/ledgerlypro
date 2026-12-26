@@ -72,6 +72,7 @@ export interface TransactionDataContextType extends TransactionQueryResult {
   addTransaction: (transaction: Omit<Transaction, "id">) => Promise<void>;
   importTransactions: (
     transactions: Omit<Transaction, "id">[],
+    allowedDuplicates?: ReadonlySet<number>,
   ) => Promise<TransactionImportSummary>;
   updateTransaction: (
     id: string,
@@ -818,6 +819,7 @@ export function TransactionDataProvider({
   const importTransactions = useCallback(
     async (
       importedTransactions: Omit<Transaction, "id">[],
+      allowedDuplicates?: ReadonlySet<number>,
     ): Promise<TransactionImportSummary> => {
       if (!user) throw new Error("User not authenticated");
       const importCorrelationId = crypto.randomUUID();
@@ -845,6 +847,7 @@ export function TransactionDataProvider({
       const prepared = prepareTransactionImport(
         transactionsWithAccounts,
         existingTransactions,
+        allowedDuplicates,
       );
 
       for (const [index, transaction] of prepared.transactions.entries()) {

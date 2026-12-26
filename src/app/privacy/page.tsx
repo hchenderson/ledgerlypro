@@ -31,9 +31,9 @@ export default function PrivacyPolicyPage() {
 
           <h2>1. Information We Collect</h2>
           <p>
-            We collect account information such as your name, email address, authentication provider, and profile settings. We store financial information you enter or import, including accounts, balances, transactions, categories, budgets, envelopes, goals, reports, rules, and receipts you choose to scan.
+            We collect account information such as your name, email address, authentication provider, and profile settings. We store financial information you enter or import, including accounts, balances, transactions, categories, budgets, envelopes, goals, reports, and rules.
           </p>
-          <p>If you connect an institution through Plaid, we receive the account details, balances, and transaction history you authorize. Ledgerly does not receive or store your bank username or password. When you use an AI feature, we process your prompt or uploaded receipt together with the relevant financial context the feature needs to answer. We also process operational information such as timestamps, request identifiers, errors, and security events.</p>
+          <p>If you connect an institution through Plaid, we receive the account details, balances, and transaction history you authorize. Ledgerly does not receive or store your bank username or password. When you use an AI feature, we process your prompt together with the relevant financial context the feature needs to answer. We also process operational information such as timestamps, request identifiers, errors, and security events.</p>
 
           <h2>2. How We Use Your Information</h2>
           <p>

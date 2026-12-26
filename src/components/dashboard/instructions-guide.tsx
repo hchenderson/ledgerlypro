@@ -40,14 +40,14 @@ export function InstructionsGuide() {
           <div className="min-w-0">
             <h4 className="font-semibold">3. Add a Transaction</h4>
             <p className="text-sm text-muted-foreground">
-              Use the "New Transaction" action to record your first income or expense.
+              Use the "Add transaction" button to record your first income or expense.
             </p>
           </div>
         </div>
         <div className="flex items-start gap-3 sm:gap-4">
           <CheckCircle className="h-5 w-5 text-primary mt-1 shrink-0" />
           <div className="min-w-0">
-            <h4 className="font-semibold">4. Explore Your Dashboard</h4>
+            <h4 className="font-semibold">4. Check Home</h4>
             <p className="text-sm text-muted-foreground">
               As you add more data, your charts and balances here will update automatically.
             </p>

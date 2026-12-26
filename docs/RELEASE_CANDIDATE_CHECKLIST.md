@@ -82,7 +82,7 @@ Keep the app-only release live long enough to cover representative desktop/mobil
 
 ### 4. Publish proposed Firestore rules as a separate change
 
-Publish `firestore.rules` only. Immediately repeat transaction, transfer, import, receipt, budgets, categorization-rule, recurring, refund API, reports, and clear-data smoke checks.
+Publish `firestore.rules` only. Immediately repeat transaction, transfer, import, budgets, categorization-rule, recurring, refund API, reports, and clear-data smoke checks.
 
 **Rollback trigger:** any legitimate `permission-denied`, failed listener/query, partial batch, or unexplained write error. Restore the verified prior rules immediately; keep the new application deployed because it passed the baseline-rules combination.
 

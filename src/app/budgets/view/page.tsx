@@ -93,6 +93,19 @@ export default function BudgetPortalPage() {
     return () => window.clearInterval(timer);
   }, [refresh, summary]);
 
+  // Step from the period on screen. A preset such as "Previous quarter" does not
+  // touch the custom month fields, so stepping from those would jump elsewhere.
+  const stepMonth = (direction: -1 | 1) => {
+    if (!summary?.period) return;
+    const next = addReportingMonths(
+      direction === -1 ? summary.period.startMonth : summary.period.endMonth,
+      direction,
+    );
+    setStartMonth(next);
+    setEndMonth(next);
+    setPeriodPreset("custom");
+  };
+
   const logout = async () => {
     setSummary(null);
     await signOut(budgetPortalAuth);
@@ -147,7 +160,7 @@ export default function BudgetPortalPage() {
                 <label className="grid gap-1 text-sm font-medium">End month<input type="month" className="h-10 rounded-md border bg-background px-3 font-normal" value={endMonth} min={startMonth} onChange={(event) => setEndMonth(event.target.value)} /></label>
               </> : null}
             </div>
-            <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground"><Button variant="outline" size="sm" onClick={() => { const next = addReportingMonths(startMonth, -1); setStartMonth(next); setEndMonth(next); setPeriodPreset("custom"); }} aria-label="Previous month"><ChevronLeft className="h-4 w-4" /></Button><span aria-live="polite">{summary?.period?.label ?? "Loading period"}</span><Button variant="outline" size="sm" onClick={() => { const next = addReportingMonths(endMonth, 1); setStartMonth(next); setEndMonth(next); setPeriodPreset("custom"); }} aria-label="Next month"><ChevronRight className="h-4 w-4" /></Button></div>
+            <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground"><Button variant="outline" size="sm" disabled={!summary.period} onClick={() => stepMonth(-1)} aria-label="Previous month"><ChevronLeft className="h-4 w-4" /></Button><span aria-live="polite">{summary?.period?.label ?? "Loading period"}</span><Button variant="outline" size="sm" disabled={!summary.period} onClick={() => stepMonth(1)} aria-label="Next month"><ChevronRight className="h-4 w-4" /></Button></div>
           </CardContent>
         </Card>
 
@@ -184,7 +197,7 @@ export default function BudgetPortalPage() {
                   {budget.unallocatedMinor ? <p className="text-xs text-muted-foreground">Unallocated: {currency(budget.unallocatedMinor)}</p> : null}
                   {budget.overallocatedMinor ? <p className="text-xs font-medium text-destructive">Child allocations exceed this limit by {currency(budget.overallocatedMinor)}</p> : null}
                   {budget.monthBreakdown && budget.monthBreakdown.length > 1 ? <details className="border-t pt-4"><summary className="cursor-pointer text-sm font-medium">Show month-by-month detail</summary><div className="mt-3 space-y-2">{budget.monthBreakdown.map((month) => <div key={month.month} className="grid grid-cols-3 gap-2 text-xs"><span className="text-muted-foreground">{new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${month.month}-01T12:00:00Z`))}</span><span className="text-right">{currency(month.budgetedMinor)} budget</span><span className="text-right">{currency(month.spendingMinor)} spent</span></div>)}</div></details> : null}
-                  {budget.categoryBreakdown.length > 1 ? <div className="space-y-2 border-t pt-4"><p className="text-sm font-medium">Authorized category breakdown</p>{budget.categoryBreakdown.slice(0, 8).map((line) => <div key={`${line.categoryId}:${line.name}`} className="flex justify-between gap-4 text-sm"><span className="truncate text-muted-foreground">{line.name}</span><span>{currency(line.spendingMinor)}</span></div>)}</div> : null}
+                  {budget.categoryBreakdown.length > 1 ? <div className="space-y-2 border-t pt-4"><p className="text-sm font-medium">Authorized category breakdown</p>{budget.categoryBreakdown.map((line) => <div key={`${line.categoryId}:${line.name}`} className="flex justify-between gap-4 text-sm"><span className="truncate text-muted-foreground">{line.name}</span><span>{currency(line.spendingMinor)}</span></div>)}</div> : null}
                   {budget.overlapsOtherAssignedBudget ? <p className="text-xs text-muted-foreground">This card overlaps another assigned parent or child budget. Do not add the cards together.</p> : null}
                 </CardContent>
               </Card>

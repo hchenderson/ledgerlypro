@@ -391,6 +391,7 @@ export function CustomReportWorkspace({
     () => defaultRange(period, activeYear),
     [activeYear, period],
   );
+  const [transactionLimit, setTransactionLimit] = useState(100);
   const [dateRange, setDateRange] = useState<DateRange | undefined>(fallbackRange);
   const [comparisonMode, setComparisonMode] = useState<ReportComparisonMode>(
     period === "yearly" ? "previous-year" : "previous-period",
@@ -1089,7 +1090,7 @@ export function CustomReportWorkspace({
 
         {layout === "financial-brief" ? (
           <div className="border-y py-6">
-            <p className="max-w-4xl font-headline text-lg leading-8 text-[#293A5E] dark:text-foreground sm:text-xl">
+            <p className="max-w-4xl font-headline text-lg leading-8 text-foreground sm:text-xl">
               Net cash flow was <strong>{currency.format(currentAnalytics.summary.net)}</strong>
               {netDifference !== null
                 ? `, ${currency.format(Math.abs(netDifference))} ${netDifference >= 0 ? "ahead of" : "behind"} the comparison period`
@@ -1102,7 +1103,7 @@ export function CustomReportWorkspace({
                 : ""}
             </p>
             <dl className="mt-6 grid grid-cols-2 gap-x-8 gap-y-5 border-t pt-5 sm:grid-cols-4">
-              {summaryMetricItems.slice(0, 8).map((item) => (
+              {summaryMetricItems.map((item) => (
                 <div key={item.id}>
                   <dt className="text-xs text-muted-foreground">{item.label}</dt>
                   <dd className="mt-1 break-words font-code text-lg font-semibold tabular-nums">{item.value}</dd>
@@ -1134,7 +1135,7 @@ export function CustomReportWorkspace({
             {summaryMetricItems.map((item, index) => (
               <div key={item.id} className={cn("px-4 py-4", index > 0 && "border-t sm:border-l sm:border-t-0", index > 1 && "sm:border-t xl:border-t-0")}>
                 <dt className="text-xs text-muted-foreground">{item.label}</dt>
-                <dd className="mt-1 break-words font-code text-xl font-semibold tabular-nums text-[#293A5E] dark:text-foreground">{item.value}</dd>
+                <dd className="mt-1 break-words font-code text-xl font-semibold tabular-nums text-foreground">{item.value}</dd>
               </div>
             ))}
           </dl>
@@ -1181,7 +1182,7 @@ export function CustomReportWorkspace({
     <Table>
       <TableHeader><TableRow><TableHead>Category</TableHead><TableHead className="text-right">Current</TableHead><TableHead className="text-right">Comparison</TableHead><TableHead className="text-right">Change</TableHead></TableRow></TableHeader>
       <TableBody>
-        {rows.slice(0, 12).map((row) => {
+        {rows.map((row) => {
           const positive = inverse ? row.change <= 0 : row.change >= 0;
           return (
             <TableRow key={row.category}>
@@ -1314,9 +1315,9 @@ export function CustomReportWorkspace({
           <>
             {layout === "financial-brief" ? (
               <div className="border-b py-6">
-                <p className="font-headline text-lg leading-8 text-[#293A5E] dark:text-foreground">Actual spending was <strong>{currency.format(budgetSummary.actual)}</strong> against <strong>{currency.format(budgetSummary.budget)}</strong> of budget — <span className={cn("font-semibold", totalVariance > 0 ? "text-destructive" : "text-emerald-700")}>{currency.format(Math.abs(totalVariance))} {totalVariance > 0 ? "over" : "under"}</span>.</p>
+                <p className="font-headline text-lg leading-8 text-foreground">Actual spending was <strong>{currency.format(budgetSummary.actual)}</strong> against <strong>{currency.format(budgetSummary.budget)}</strong> of budget — <span className={cn("font-semibold", totalVariance > 0 ? "text-destructive" : "text-emerald-700")}>{currency.format(Math.abs(totalVariance))} {totalVariance > 0 ? "over" : "under"}</span>.</p>
                 <div className="mt-6 space-y-3">
-                  {visibleBudgetRows.slice(0, 8).map((row, index) => {
+                  {visibleBudgetRows.map((row, index) => {
                     const variance = budgetVariance(row);
                     return <button key={row.budgetId} type="button" className="grid w-full grid-cols-[1.25rem_minmax(8rem,.7fr)_minmax(6rem,1fr)_auto] items-center gap-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring" style={{ paddingLeft: `${row.depth * 0.75}rem` }} onClick={() => toggleBudgetRow(row.categoryName)}><span className="font-code text-xs text-muted-foreground">{index + 1}</span><span className="truncate text-sm font-medium">{row.categoryName}</span><span className="h-2 bg-muted"><span className={cn("block h-2", variance > 0 ? "bg-destructive" : "bg-emerald-600")} style={{ width: `${Math.max(3, (Math.abs(variance) / maximumVariance) * 100)}%` }} /></span><span className={cn("font-code text-sm font-semibold tabular-nums", variance > 0 ? "text-destructive" : "text-emerald-700")}>{budgetVarianceLabel(row)}</span></button>;
                   })}
@@ -1392,8 +1393,8 @@ export function CustomReportWorkspace({
     <Card key="transactions">
       <CardHeader><CardTitle>Transaction detail</CardTitle><CardDescription>{currentAnalytics.transactions.length} matching entries. The CSV export contains this exact filtered set.</CardDescription></CardHeader>
       <CardContent>
-        <div className="overflow-x-auto"><Table><TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Description</TableHead><TableHead>Account</TableHead><TableHead>Category</TableHead><TableHead>Type</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader><TableBody>{currentAnalytics.transactions.slice(0, 100).map((transaction) => <TableRow key={transaction.id}><TableCell className="whitespace-nowrap">{format(parseISO(transaction.date), "MMM d, yyyy")}</TableCell><TableCell className="max-w-xs truncate font-medium">{transaction.description}</TableCell><TableCell>{getAccountName(transaction.accountId)}</TableCell><TableCell>{transaction.category}</TableCell><TableCell className="capitalize">{transaction.type}</TableCell><TableCell className="text-right tabular-nums">{currency.format(Math.abs(transaction.amount))}</TableCell></TableRow>)}</TableBody></Table></div>
-        {currentAnalytics.transactions.length > 100 ? <p className="mt-3 text-center text-xs text-muted-foreground">Showing the first 100 entries. Export CSV for all {currentAnalytics.transactions.length}.</p> : null}
+        <div className="overflow-x-auto"><Table><TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Description</TableHead><TableHead>Account</TableHead><TableHead>Category</TableHead><TableHead>Type</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader><TableBody>{currentAnalytics.transactions.slice(0, transactionLimit).map((transaction) => <TableRow key={transaction.id}><TableCell className="whitespace-nowrap">{format(parseISO(transaction.date), "MMM d, yyyy")}</TableCell><TableCell className="max-w-xs truncate font-medium">{transaction.description}</TableCell><TableCell>{getAccountName(transaction.accountId)}</TableCell><TableCell>{transaction.category}</TableCell><TableCell className="capitalize">{transaction.type}</TableCell><TableCell className="text-right tabular-nums">{currency.format(Math.abs(transaction.amount))}</TableCell></TableRow>)}</TableBody></Table></div>
+        {currentAnalytics.transactions.length > transactionLimit ? <div className="mt-3 flex flex-wrap items-center gap-3 text-sm text-muted-foreground"><span>{transactionLimit} of {currentAnalytics.transactions.length} shown.</span><Button type="button" variant="outline" size="sm" onClick={() => setTransactionLimit((limit) => limit + 100)}>Show 100 more</Button><Button type="button" variant="outline" size="sm" onClick={() => setTransactionLimit(currentAnalytics.transactions.length)}>Show all</Button></div> : null}
       </CardContent>
     </Card>
   );

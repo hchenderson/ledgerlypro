@@ -2,16 +2,14 @@
 "use client";
 
 import * as React from "react";
-import { usePathname } from "next/navigation";
-import { MessageSquare, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
   Sheet,
   SheetContent,
+  SheetDescription,
   SheetHeader,
   SheetTitle,
-  SheetTrigger,
 } from "@/components/ui/sheet";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Textarea } from "@/components/ui/textarea";
@@ -28,72 +26,33 @@ type ChatMessage = {
   createdAt: number;
 };
 
-const APP_ROUTE_PREFIXES = [
-  "/dashboard",
-  "/transactions",
-  "/accounts",
-  "/categories",
-  "/reports",
-  "/compare",
-  "/budgets",
-  "/goals",
-  "/recurring",
-  "/receipt-scanner",
-  "/projections",
-  "/settings",
-] as const;
-
 function uid() {
   return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
-export function ChatFab() {
-  const pathname = usePathname();
-  const [open, setOpen] = React.useState(false);
-  const isAppRoute = APP_ROUTE_PREFIXES.some(
-    (route) => pathname === route || pathname.startsWith(`${route}/`),
-  );
-
-  if (!isAppRoute) return null;
-
+/** Opened from the header on any page, so nothing floats over the figures. */
+export function AskLedgerly({
+  open,
+  onOpenChange,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
   return (
-    <div className="ledgerly-chat-fab fixed z-50">
-      <Sheet open={open} onOpenChange={setOpen}>
-        <SheetTrigger asChild>
-          <Button
-            size="icon"
-            className="h-[3.25rem] w-[3.25rem] rounded-full shadow-lg motion-reduce:transition-none"
-            aria-label="Open Ledgerly Assistant"
-            title="Open Ledgerly Assistant"
-          >
-            <MessageSquare className="h-5 w-5" />
-          </Button>
-        </SheetTrigger>
-
-        <SheetContent
-          side="right"
-          className="flex h-[100dvh] max-h-[100dvh] w-full flex-col overflow-hidden p-0 sm:max-w-lg [&>button:last-child]:hidden"
-        >
-          <SheetHeader className="shrink-0 border-b px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
-            <div className="flex items-center justify-between">
-              <SheetTitle className="text-base">Ledgerly Assistant</SheetTitle>
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={() => setOpen(false)}
-                aria-label="Close chat"
-              >
-                <X className="h-4 w-4" />
-              </Button>
-            </div>
-          </SheetHeader>
-
-          <div className="min-h-0 flex-1">
-            <ChatBody />
-          </div>
-        </SheetContent>
-      </Sheet>
-    </div>
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent
+        side="right"
+        className="flex h-[100dvh] max-h-[100dvh] w-full flex-col overflow-hidden p-0 sm:max-w-lg"
+      >
+        <SheetHeader className="shrink-0 border-b px-4 pb-3 pt-[max(1rem,env(safe-area-inset-top))] text-left">
+          <SheetTitle className="text-base">Ask Ledgerly</SheetTitle>
+          <SheetDescription>Questions about your budgets, categories and transactions.</SheetDescription>
+        </SheetHeader>
+        <div className="min-h-0 flex-1">
+          <ChatBody />
+        </div>
+      </SheetContent>
+    </Sheet>
   );
 }
 
@@ -231,10 +190,10 @@ function ChatBody() {
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={onKeyDown}
-            placeholder="Message… (Enter to send)"
+            placeholder="Ask a question"
             className="max-h-32 min-h-11 resize-none text-base md:text-sm"
             disabled={isSending}
-            aria-label="Message Ledgerly Assistant"
+            aria-label="Your question"
             enterKeyHint="send"
           />
           <Button
@@ -259,12 +218,12 @@ function Bubble({ role, content }: { role: ChatRole; content: string }) {
     <div
       className={cn("flex w-full", isUser ? "justify-end" : "justify-start")}
       role="article"
-      aria-label={`${isUser ? "You" : "Ledgerly Assistant"} said`}
+      aria-label={`${isUser ? "You" : "Ledgerly"} said`}
     >
       <div
         className={cn(
-          "max-w-[90%] [overflow-wrap:anywhere] whitespace-pre-wrap rounded-2xl px-4 py-2 text-sm shadow-sm sm:max-w-[85%]",
-          isUser ? "bg-primary text-primary-foreground" : "bg-muted text-foreground"
+          "max-w-[90%] [overflow-wrap:anywhere] whitespace-pre-wrap rounded-md px-3 py-2 text-[0.9375rem] sm:max-w-[85%]",
+          isUser ? "bg-secondary text-foreground" : "bg-muted text-foreground"
         )}
       >
         {content}

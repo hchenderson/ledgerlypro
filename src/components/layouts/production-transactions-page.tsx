@@ -5,8 +5,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { DateRange } from "react-day-picker";
 
 import { TransactionsLayouts } from "@/components/layouts/transactions-layouts";
+import { PageHeader } from "@/components/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ViewSwitcher } from "@/components/view-switcher";
 import { useAuth } from "@/hooks/use-auth";
 import { useCategories } from "@/hooks/use-categories";
 import { useTransactionData } from "@/hooks/use-transactions";
@@ -292,14 +292,7 @@ export function ProductionTransactionsPage() {
 
   return (
     <div className="min-w-0 space-y-5">
-      <div className="flex flex-col gap-4 border-b pb-5 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">Ledger activity</p>
-          <h1 className="mt-1 font-headline text-2xl font-bold tracking-tight text-[#293A5E] dark:text-foreground sm:text-3xl">Transactions</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Search, review, categorize, and export the current account scope.</p>
-        </div>
-        <ViewSwitcher />
-      </div>
+      <PageHeader title="Transactions" />
 
       <TransactionsLayouts
         layout={uiLayout}

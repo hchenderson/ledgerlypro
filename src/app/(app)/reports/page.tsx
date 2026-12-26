@@ -105,7 +105,7 @@ import {
   DEFAULT_REPORTING_TIME_ZONE,
   ledgerDateToDate,
 } from '@/lib/ledger-date';
-import { ViewSwitcher } from '@/components/view-switcher';
+import { PageHeader } from '@/components/page-header';
 import type { LedgerlyLayout } from '@/lib/ui-layout';
 
 const OverviewChart = dynamic(
@@ -1419,16 +1419,7 @@ export default function ReportsPage() {
 
     return (
         <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-            <div className="flex flex-col items-start gap-4 border-b pb-5 sm:flex-row sm:items-end sm:justify-between">
-                <div>
-                    <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">Financial review</p>
-                    <h1 className="mt-1 text-2xl font-bold tracking-tight font-headline text-[#293A5E] dark:text-foreground sm:text-3xl">Reports</h1>
-                     <p className="text-muted-foreground">
-                        A summary of your financial activity.
-                    </p>
-                </div>
-                <ViewSwitcher />
-            </div>
+            <PageHeader title="Reports" meta={<Link href="/compare" className="text-link">Compare years</Link>} />
             <div className="mt-4 flex justify-start sm:justify-end">
                 <TabsList className={cn("grid h-auto w-full", showEnvelopeReports ? "grid-cols-2 sm:w-auto sm:grid-cols-5" : "grid-cols-2 sm:w-auto sm:grid-cols-4")}>
                     <TabsTrigger value="monthly" className="min-w-0">Monthly</TabsTrigger>

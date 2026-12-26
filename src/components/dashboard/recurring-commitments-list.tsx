@@ -55,44 +55,28 @@ export function RecurringCommitmentsList({
   }, [recurringFuture, start]);
 
   if (!rows.length) {
-    return (
-      <div className="flex min-h-40 items-center justify-center rounded-lg border border-dashed px-4 text-center text-sm text-muted-foreground">
-        No recurring commitments detected in the next 30 days.
-      </div>
-    );
+    return <p className="text-[0.9375rem] text-muted-foreground">Nothing is scheduled in the next 30 days.</p>;
   }
 
   return (
-    <div className="min-w-0 space-y-3">
-      {rows.slice(0, 10).map((r) => (
-        <div key={r.dateKey} className="min-w-0 rounded-lg border p-3">
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-            <div className="font-medium">{r.dateLabel}</div>
-            <div className="max-w-full text-sm tabular-nums text-muted-foreground">
-              {r.incomeTotal ? `+${currency.format(r.incomeTotal)} ` : ""}
-              {r.expenseTotal ? `-${currency.format(r.expenseTotal)}` : ""}
-            </div>
-          </div>
-
-          <div className="mt-2 space-y-1 text-sm">
-            {r.items.slice(0, 4).map((t) => (
-              <div key={t.id} className="flex min-w-0 items-center justify-between gap-3">
-                <div className="min-w-0 truncate" title={`${t.description ?? "Recurring item"}${t.category ? ` • ${t.category}` : ""}`}>
-                  {t.description ?? "Recurring item"}
-                  {t.category ? <span className="text-muted-foreground"> • {t.category}</span> : null}
-                </div>
-                <div className="max-w-[45%] shrink-0 overflow-hidden text-ellipsis whitespace-nowrap tabular-nums" title={`${t.type === "income" ? "+" : "-"}${currency.format(t.amount)}`}>
-                  {t.type === "income" ? "+" : "-"}
-                  {currency.format(t.amount)}
-                </div>
-              </div>
-            ))}
-            {r.items.length > 4 ? (
-              <div className="text-muted-foreground">+{r.items.length - 4} more…</div>
-            ) : null}
-          </div>
-        </div>
-      ))}
-    </div>
+    <table className="w-full text-[length:var(--table-text)]">
+      <caption className="sr-only">Scheduled income and payments by date</caption>
+      <tbody>
+        {rows.flatMap((row) =>
+          row.items.map((item, index) => (
+            <tr key={item.id} className="border-b last:border-b-0">
+              <td className="w-24 whitespace-nowrap py-[var(--row-y)] align-top text-muted-foreground">
+                {index === 0 ? row.dateLabel : <span className="sr-only">{row.dateLabel}</span>}
+              </td>
+              <td className="py-[var(--row-y)] pr-3">{item.description?.replace(/^\(Forecast\)\s*/, "") || "Recurring item"}</td>
+              <td className="whitespace-nowrap py-[var(--row-y)] text-right align-top">
+                {item.type === "income" ? "+" : "−"}
+                {currency.format(item.amount)}
+              </td>
+            </tr>
+          )),
+        )}
+      </tbody>
+    </table>
   );
 }
