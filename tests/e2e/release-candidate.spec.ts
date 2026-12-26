@@ -465,7 +465,16 @@ test("authenticated owner release workflows stay isolated and preserve financial
   await editSheet.getByLabel("Amount").fill("26.50");
   await editSheet.getByRole("button", { name: "Save Changes" }).click();
   await expect(editSheet).toBeHidden({ timeout: 45_000 });
-  await expect(page.getByRole("cell", { name: "-$26.50", exact: true })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "−$26.50", exact: true })).toBeVisible();
+
+  // The editor can delete, which is the only way to do it on a phone.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: /E2E Manual Expense/ }).click();
+  await page.getByRole("dialog", { name: "Edit Transaction" }).getByRole("button", { name: "Delete E2E Manual Expense" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(page.getByText("Transaction deleted", { exact: true })).toBeVisible();
+  await expect(page.locator("[data-transaction-id]").filter({ hasText: "E2E Manual Expense" })).toHaveCount(0);
+  await page.setViewportSize({ width: 1280, height: 720 });
 
   if (process.env.LEDGERLY_RULES_PROFILE === "proposed") {
     await page.getByRole("cell", { name: "recurring-actual", exact: true }).click();

@@ -123,6 +123,8 @@ interface NewTransactionSheetProps {
     categories: Category[];
     historicalEditYear?: number;
     prioritizeCategory?: boolean;
+    /** Shown at the start of the footer, such as a delete action. */
+    footerStart?: React.ReactNode;
 }
 
 const AddCategoryDialog = ({ 
@@ -213,6 +215,7 @@ export function NewTransactionSheet({
     categories,
     historicalEditYear,
     prioritizeCategory = false,
+    footerStart,
 }: NewTransactionSheetProps) {
   const { toast } = useToast()
   const {
@@ -786,6 +789,7 @@ export function NewTransactionSheet({
             />
             {splitError ? <p className="text-sm font-medium text-destructive">{splitError}</p> : null}
             <SheetFooter className="pt-4">
+                {footerStart ? <div className="sm:mr-auto">{footerStart}</div> : null}
                 <SheetClose asChild>
                     <Button type="button" variant="outline">Cancel</Button>
                 </SheetClose>
