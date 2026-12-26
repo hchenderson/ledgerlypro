@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Building2, Loader2, RefreshCw } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -12,14 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { NativeSelect } from "@/components/ui/native-select";
 import { useAccounts } from "@/hooks/use-accounts";
 import { usePlaid, type PlaidAccountMapping } from "@/hooks/use-plaid";
 import { useToast } from "@/hooks/use-toast";
@@ -240,8 +232,7 @@ export function PlaidLinkButton({
   return (
     <>
       <Button type="button" size={size} variant={variant} onClick={() => void openLink()} disabled={busy || !canConnect}>
-        {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : reconnectItemId ? <RefreshCw className="mr-2 h-4 w-4" /> : <Building2 className="mr-2 h-4 w-4" />}
-        {reconnectItemId ? "Reconnect" : canConnect ? "Connect bank" : "Plaid setup required"}
+        {busy ? "Connecting…" : reconnectItemId ? "Reconnect" : "Connect bank"}
       </Button>
 
       <Dialog open={Boolean(mappingItem)} onOpenChange={(open) => !open && !busy && setMappingItem(null)}>
@@ -249,42 +240,31 @@ export function PlaidLinkButton({
           <DialogHeader>
             <DialogTitle>Choose where each bank account belongs</DialogTitle>
             <DialogDescription>
-              Create a new Ledgerly account, link to one you already made, or leave an account out. This prevents duplicate balances.
+              If you already track an account in Ledgerly, link to it so its balance is not counted twice.
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-4">
+          <ul className="border-t border-rule">
             {(mappingItem?.availableAccounts ?? []).map((account) => (
-              <div key={account.plaidAccountId} className="grid gap-2 rounded-xl border p-4 sm:grid-cols-[1fr_16rem] sm:items-center">
+              <li key={account.plaidAccountId} className="grid gap-2 border-b py-3 sm:grid-cols-[1fr_16rem] sm:items-center">
                 <div>
-                  <p className="font-semibold">{account.officialName || account.name}</p>
-                  <p className="text-sm text-muted-foreground">
-                    {account.subtype || account.type}{account.mask ? ` •••• ${account.mask}` : ""}
-                  </p>
+                  <p className="font-medium">{account.officialName || account.name}</p>
+                  <p className="text-sm text-muted-foreground">{account.subtype || account.type}{account.mask ? `, ending ${account.mask}` : ""}</p>
                 </div>
-                <div className="space-y-1.5">
-                  <Label className="sr-only">Mapping for {account.name}</Label>
-                  <Select value={mappingSelections[account.plaidAccountId]} onValueChange={(value) => setMappingSelections((current) => ({ ...current, [account.plaidAccountId]: value }))}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="create:standard">Create standard account</SelectItem>
-                      <SelectItem value="create:operating">Create main account</SelectItem>
-                      <SelectItem value="create:envelope">Create envelope account</SelectItem>
-                      <SelectItem value="create:debt">Create debt account</SelectItem>
-                      {activeAccounts.map((existing) => (
-                        <SelectItem key={existing.id} value={`existing:${existing.id}`}>Link to {existing.name}</SelectItem>
-                      ))}
-                      <SelectItem value="ignore">Do not import</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
+                <NativeSelect aria-label={`Where ${account.name} belongs`} value={mappingSelections[account.plaidAccountId] ?? "ignore"} onChange={(event) => { const { value } = event.target; setMappingSelections((current) => ({ ...current, [account.plaidAccountId]: value })); }}>
+                  <option value="create:standard">New standard account</option>
+                  <option value="create:operating">New main account</option>
+                  <option value="create:envelope">New envelope account</option>
+                  <option value="create:debt">New debt account</option>
+                  {activeAccounts.map((existing) => <option key={existing.id} value={`existing:${existing.id}`}>Link to {existing.name}</option>)}
+                  <option value="ignore">Do not import</option>
+                </NativeSelect>
+              </li>
             ))}
-          </div>
+          </ul>
           <DialogFooter>
             <Button variant="outline" onClick={() => setMappingItem(null)} disabled={busy}>Cancel</Button>
             <Button onClick={finishMapping} disabled={busy}>
-              {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Import {mappingCount} account{mappingCount === 1 ? "" : "s"}
+              {busy ? "Importing…" : `Import ${mappingCount} account${mappingCount === 1 ? "" : "s"}`}
             </Button>
           </DialogFooter>
         </DialogContent>

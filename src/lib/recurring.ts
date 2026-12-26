@@ -69,6 +69,17 @@ function localBoundaryAsUtcCalendarDay(value: Date): Date {
   );
 }
 
+/** The schedule's own calendar day for a date field, never shifted by the reader's time zone. */
+export function scheduleDateToInput(startDate: string): string {
+  const day = toUtcCalendarDay(startDate);
+  return Number.isNaN(day.getTime()) ? "" : day.toISOString().slice(0, 10);
+}
+
+/** Noon UTC, so the stored day reads the same in every time zone in the Americas and Europe. */
+export function scheduleDateFromInput(day: string): string {
+  return `${day}T12:00:00.000Z`;
+}
+
 export function recurringOccurrenceId(recurringId: string, date: Date): string {
   return `${recurringId}_${date.toISOString().slice(0, 10)}`;
 }

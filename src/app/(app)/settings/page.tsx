@@ -42,7 +42,7 @@ import {
     displayAccountBalance,
     normalizeOpeningBalance,
 } from '@/lib/accounts';
-import { PlaidConnectionsCard } from '@/components/plaid/plaid-connections-card';
+import { PlaidConnections } from '@/components/plaid/plaid-connections';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
     HOME_SECTION_OPTIONS,
@@ -772,7 +772,7 @@ export default function SettingsPage() {
                  </CardContent>
             </Card>
 
-            <PlaidConnectionsCard compact />
+            <PlaidConnections showConnect />
 
         </div>
     )

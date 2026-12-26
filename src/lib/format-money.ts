@@ -11,7 +11,7 @@ function withMinus(text: string) {
 }
 
 export function formatMoney(value: number) {
-  return withMinus(cents.format(value === 0 ? 0 : value));
+  return withMinus(cents.format(Math.round(value * 100) === 0 ? 0 : value));
 }
 
 export function formatWholeMoney(value: number) {
