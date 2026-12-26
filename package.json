@@ -19,6 +19,7 @@
     "test:e2e:baseline": "LEDGERLY_RULES_PROFILE=baseline firebase emulators:exec --config firebase.release-baseline.json --only auth,firestore --project ledgerly-release-demo \"tsx scripts/release-test/run-isolated-e2e.ts\"",
     "test:watch": "vitest",
     "check": "npm run lint && npm run typecheck && npm run test && npm run test:rules",
+    "assess:budget-allocations": "tsx scripts/assess-budget-allocations.ts",
     "migration:data001:dry-run": "tsx scripts/data001-dry-run.ts"
   },
   "dependencies": {

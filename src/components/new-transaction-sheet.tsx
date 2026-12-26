@@ -8,6 +8,7 @@ import { zodResolver } from "@hookform/resolvers/zod"
 import { format, isValid, parse } from "date-fns"
 import { Calendar as CalendarIcon, PlusCircle, Split, Trash2 } from "lucide-react"
 
+import { moneyInput } from "@/lib/money";
 import { cn } from "@/lib/utils"
 import { CategorySelector } from "@/components/category-selector"
 import { Button } from "@/components/ui/button"
@@ -86,7 +87,7 @@ const formSchema = z.object({
   }),
   amount: z.coerce.number().positive({
     message: "Amount must be a positive number.",
-  }),
+  }).refine((value) => moneyInput(value) !== null, "Use no more than two decimal places."),
   categoryId: z.string().optional(),
   accountId: z.string().min(1, {
     message: "Please select an account.",

@@ -24,6 +24,7 @@ import {
   type EnvelopeSummary,
   type EnvelopeSummaryOptions,
 } from "@/lib/envelopes";
+import { canonicalMoneyFields, canonicalSignedMoneyFields } from "@/lib/money";
 import { defaultAccountRoleForType } from "@/lib/accounts";
 import { db } from "@/lib/firebase";
 import type { Envelope, EnvelopeEvent, Transaction } from "@/types";
@@ -155,7 +156,7 @@ export function EnvelopesProvider({
           id: startingRef.id,
           envelopeId: nextEnvelope.id,
           type: "starting-allocation",
-          amount: Math.abs(startingAllocation),
+          ...canonicalMoneyFields(startingAllocation),
           date: createdAt,
           note: "Starting allocation confirmed during setup",
           createdAt,
@@ -279,7 +280,7 @@ export function EnvelopesProvider({
         id: eventRef.id,
         envelopeId,
         type: "adjustment",
-        amount,
+        ...canonicalSignedMoneyFields(amount),
         date: createdAt,
         note: note?.trim() || "Manual envelope adjustment",
         createdAt,

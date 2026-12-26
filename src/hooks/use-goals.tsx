@@ -15,6 +15,7 @@ import {
   setDoc,
 } from "firebase/firestore";
 
+import { legacyMajorToMinor, minorToMajor, parseMoneyToMinor } from "@/lib/money";
 import { useFirestoreUserCollection } from "@/hooks/use-firestore-user-collection";
 import type { Goal } from "@/types";
 
@@ -111,7 +112,7 @@ export function GoalsProvider({
       const goal = goalSnapshot.data() as Goal;
       await setDoc(
         goalDocumentRef,
-        { savedAmount: (goal.savedAmount ?? 0) + amount },
+        { savedAmount: minorToMajor(legacyMajorToMinor(goal.savedAmount ?? 0) + parseMoneyToMinor(amount)) },
         { merge: true },
       );
     },

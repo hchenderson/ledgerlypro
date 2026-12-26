@@ -43,6 +43,7 @@ import { useAccounts } from "@/hooks/use-accounts";
 import { useAuth } from "@/hooks/use-auth";
 import { useEnvelopes } from "@/hooks/use-envelopes";
 import type { TransferInput } from "@/lib/accounts";
+import { moneyInput } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
 const transferSchema = z
@@ -53,7 +54,8 @@ const transferSchema = z
       .min(1, "Select a destination account."),
     amount: z.coerce
       .number()
-      .positive("Amount must be greater than zero."),
+      .positive("Amount must be greater than zero.")
+      .refine((value) => moneyInput(value) !== null, "Use no more than two decimal places."),
     date: z.date(),
     description: z.string().max(120).optional(),
     purpose: z.enum([

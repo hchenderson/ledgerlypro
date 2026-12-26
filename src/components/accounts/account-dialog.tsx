@@ -11,6 +11,7 @@ import { useAccounts } from "@/hooks/use-accounts";
 import { useToast } from "@/hooks/use-toast";
 import { ACCOUNT_TYPE_LABELS, displayAccountBalance, normalizeOpeningBalance } from "@/lib/accounts";
 import type { Account, AccountRole, AccountType } from "@/types";
+import { moneyInput, moneyInputText } from "@/lib/money";
 
 export const ACCOUNT_ROLE_LABELS: Record<AccountRole, string> = {
   operating: "Main account",
@@ -51,7 +52,7 @@ function AccountForm({ account, onDone }: { account?: Account; onDone: () => voi
   const [institution, setInstitution] = useState(account?.institution ?? "");
   const [lastFour, setLastFour] = useState(account?.lastFour ?? "");
   const [openingBalance, setOpeningBalance] = useState(
-    account ? displayAccountBalance(account, account.openingBalance).toString() : "",
+    account ? moneyInputText(displayAccountBalance(account, account.openingBalance)) : "",
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -59,9 +60,9 @@ function AccountForm({ account, onDone }: { account?: Account; onDone: () => voi
   const save = async (event: FormEvent) => {
     event.preventDefault();
     const cleanName = name.trim();
-    const balance = Number(openingBalance || 0);
+    const balance = moneyInput(openingBalance || 0);
     if (!cleanName) return setError("Enter an account name.");
-    if (!Number.isFinite(balance)) return setError("Enter the opening balance as a number.");
+    if (balance === null) return setError("Enter the opening balance in dollars and cents.");
 
     setSaving(true);
     setError(null);

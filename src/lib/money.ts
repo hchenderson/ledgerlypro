@@ -30,6 +30,20 @@ export function parseMoneyToMinor(value: string | number): number {
   return minor;
 }
 
+/** The amount typed into a form, or null when it is not a whole number of cents. Never rounds. */
+export function moneyInput(value: string | number): number | null {
+  try {
+    return minorToMajor(parseMoneyToMinor(value));
+  } catch {
+    return null;
+  }
+}
+
+/** Text to prefill a money field with. A stored sum such as 0.30000000000000004 reads as 0.3. */
+export function moneyInputText(value: number): string {
+  return String(minorToMajor(legacyMajorToMinor(value)));
+}
+
 /** Legacy reads round once to cents; migrations report any precision loss. */
 export function legacyMajorToMinor(value: number): number {
   if (!Number.isFinite(value)) return 0;

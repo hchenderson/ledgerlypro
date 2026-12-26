@@ -12,6 +12,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { useCategories } from "@/hooks/use-categories";
 import { useEnvelopes } from "@/hooks/use-envelopes";
 import type { Goal } from "@/types";
+import { moneyInput, moneyInputText } from "@/lib/money";
 
 export type GoalValues = Omit<Goal, "id">;
 type Tracking = "manual" | "category" | "envelope";
@@ -47,8 +48,8 @@ function GoalForm({ goal, onSave, onDone }: {
   const { categories } = useCategories();
   const { activeEnvelopes } = useEnvelopes();
   const [name, setName] = useState(goal?.name ?? "");
-  const [target, setTarget] = useState(goal ? String(goal.targetAmount) : "");
-  const [saved, setSaved] = useState(goal ? String(goal.savedAmount) : "");
+  const [target, setTarget] = useState(goal ? moneyInputText(goal.targetAmount) : "");
+  const [saved, setSaved] = useState(goal ? moneyInputText(goal.savedAmount) : "");
   const [targetDate, setTargetDate] = useState(toInputDate(goal?.targetDate));
   const [tracking, setTracking] = useState<Tracking>(goal?.linkedEnvelopeId ? "envelope" : goal?.linkedCategoryId ? "category" : "manual");
   const [categoryId, setCategoryId] = useState(goal?.linkedCategoryId ?? "");
@@ -59,11 +60,11 @@ function GoalForm({ goal, onSave, onDone }: {
 
   const save = async (event: FormEvent) => {
     event.preventDefault();
-    const targetAmount = Math.round(Number(target) * 100) / 100;
-    const savedAmount = Math.round(Number(saved || 0) * 100) / 100;
+    const targetAmount = moneyInput(target);
+    const savedAmount = tracking === "manual" ? moneyInput(saved || 0) : 0;
     if (name.trim().length < 2) return setError("Enter a name.");
-    if (!(targetAmount > 0)) return setError("Enter a target above zero.");
-    if (tracking === "manual" && !(savedAmount >= 0)) return setError("Enter the amount saved so far, or leave it blank.");
+    if (targetAmount === null || targetAmount <= 0) return setError("Enter a target above zero, in dollars and cents.");
+    if (savedAmount === null || savedAmount < 0) return setError("Enter the amount saved so far, or leave it blank.");
     if (tracking === "category" && !categoryId) return setError("Choose a category.");
     if (tracking === "envelope" && !envelopeId) return setError("Choose an envelope.");
 
@@ -73,7 +74,7 @@ function GoalForm({ goal, onSave, onDone }: {
       await onSave({
         name: name.trim(),
         targetAmount,
-        savedAmount: tracking === "manual" ? savedAmount : 0,
+        savedAmount,
         targetDate: fromInputDate(targetDate),
         linkedCategoryId: tracking === "category" ? categoryId : undefined,
         linkedEnvelopeId: tracking === "envelope" ? envelopeId : undefined,
@@ -156,9 +157,9 @@ export function ContributionDialog({ goal, onOpenChange, onContribute }: {
 
   const save = async (event: FormEvent) => {
     event.preventDefault();
-    const value = Math.round(Number(amount) * 100) / 100;
+    const value = moneyInput(amount);
     if (!goal) return;
-    if (!(value > 0)) return setError("Enter an amount above zero.");
+    if (value === null || value <= 0) return setError("Enter an amount above zero, in dollars and cents.");
     setSaving(true);
     try {
       await onContribute(goal, value);

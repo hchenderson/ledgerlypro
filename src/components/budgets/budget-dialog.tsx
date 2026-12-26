@@ -19,15 +19,15 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Segmented } from "@/components/ui/segmented";
-import { budgetAnnualMinor, convertBudgetBasisMinor, type BudgetViewBasis } from "@/lib/budget-calculations";
+import { startBudgetDraft, switchBudgetDraftPeriod, typeBudgetDraftAmount, type BudgetDraft, type BudgetViewBasis } from "@/lib/budget-calculations";
 import { findCategoryByIdRecursive } from "@/lib/category-tree";
 import { formatMoney } from "@/lib/format-money";
-import { minorToMajor, parseMoneyToMinor } from "@/lib/money";
+import { minorToMajor, moneyInput, parseMoneyToMinor } from "@/lib/money";
 import type { Budget, Category, SubCategory } from "@/types";
 
 const budgetFormSchema = z.object({
   categoryId: z.string().min(1, "Choose a category."),
-  amount: z.coerce.number().positive("Enter an amount above zero."),
+  amount: z.coerce.number().positive("Enter an amount above zero.").refine((value) => moneyInput(value) !== null, "Use no more than two decimal places."),
   period: z.enum(["monthly", "yearly"]),
   annualAmountMinor: z.number().int().nonnegative().optional(),
   allocationBehavior: z.enum(["limit", "additive"]),
@@ -74,7 +74,8 @@ export function BudgetDialog({
   onDelete: (budget: Budget) => void;
 }) {
   const [saveError, setSaveError] = useState<string | null>(null);
-  const annualAnchorRef = useRef<number | undefined>(undefined);
+  // The allocation being edited. Undefined while the amount is not valid money.
+  const draftRef = useRef<BudgetDraft | undefined>(undefined);
   const form = useForm<BudgetFormValues>({
     resolver: zodResolver(budgetFormSchema),
     defaultValues: formValues(budget),
@@ -83,7 +84,7 @@ export function BudgetDialog({
   useEffect(() => {
     if (!open) return;
     form.reset(formValues(budget));
-    annualAnchorRef.current = budget ? budgetAnnualMinor(budget) : undefined;
+    draftRef.current = budget ? startBudgetDraft(budget) : undefined;
     setSaveError(null);
   }, [budget, form, open]);
 
@@ -91,7 +92,7 @@ export function BudgetDialog({
   const period = form.watch("period");
   const selectedCategory = findCategoryByIdRecursive(form.watch("categoryId"), categories);
   const hasLines = Boolean(selectedCategory?.subCategories?.length);
-  const annualMinor = annualAnchorRef.current
+  const annualMinor = draftRef.current?.annualMinor
     ?? (Number.isFinite(amount) ? Math.round(amount * (period === "yearly" ? 100 : 1200)) : 0);
   const equivalent = period === "yearly"
     ? `${formatMoney(Math.floor(annualMinor / 12) / 100)} a month`
@@ -105,27 +106,19 @@ export function BudgetDialog({
   }, [budget?.id, categories, yearBudgets]);
 
   const changePeriod = (next: BudgetViewBasis) => {
-    const current = form.getValues("period");
-    if (current === next) return;
-    let amountMinor: number;
-    try {
-      amountMinor = parseMoneyToMinor(String(form.getValues("amount")));
-    } catch {
-      form.setValue("period", next);
-      return;
-    }
-    const converted = convertBudgetBasisMinor(amountMinor, current, next, annualAnchorRef.current);
-    annualAnchorRef.current = converted.annualAmountMinor;
-    form.setValue("period", next, { shouldValidate: true });
-    form.setValue("amount", minorToMajor(converted.amountMinor), { shouldValidate: true });
-    form.setValue("annualAmountMinor", converted.annualAmountMinor);
+    if (form.getValues("period") === next) return;
+    const draft = draftRef.current;
+    form.setValue("period", next, { shouldValidate: Boolean(draft) });
+    if (!draft) return;
+    draftRef.current = switchBudgetDraftPeriod(draft, next);
+    form.setValue("amount", minorToMajor(draftRef.current.amountMinor), { shouldValidate: true });
   };
 
   const submit = async (values: BudgetFormValues) => {
     if (isReadOnly) return;
     setSaveError(null);
     try {
-      await onSave({ ...values, annualAmountMinor: annualAnchorRef.current }, budget?.id);
+      await onSave({ ...values, annualAmountMinor: draftRef.current?.annualMinor }, budget?.id);
       onOpenChange(false);
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : "The budget was not saved. Check your connection and try again.");
@@ -185,10 +178,10 @@ export function BudgetDialog({
                             field.onChange(event);
                             try {
                               const minor = parseMoneyToMinor(event.target.value);
-                              annualAnchorRef.current = form.getValues("period") === "yearly" ? minor : minor * 12;
-                              form.setValue("annualAmountMinor", annualAnchorRef.current);
+                              const currentPeriod = form.getValues("period");
+                              draftRef.current = typeBudgetDraftAmount({ saved: budget ?? undefined, amountMinor: minor, annualMinor: minor, period: currentPeriod }, minor);
                             } catch {
-                              annualAnchorRef.current = undefined;
+                              draftRef.current = undefined;
                             }
                           }}
                         />

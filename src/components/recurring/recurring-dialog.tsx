@@ -17,6 +17,7 @@ import { useEnvelopes } from "@/hooks/use-envelopes";
 import { findCategoryByIdRecursive, findCategoryByPath } from "@/lib/category-tree";
 import { scheduleDateFromInput, scheduleDateToInput } from "@/lib/recurring";
 import type { RecurringTransaction } from "@/types";
+import { moneyInput, moneyInputText } from "@/lib/money";
 
 export type RecurringValues = Omit<RecurringTransaction, "id">;
 
@@ -60,7 +61,7 @@ function RecurringForm({ transaction, onSave, onDone }: {
     : undefined;
 
   const [description, setDescription] = useState(transaction?.description ?? "");
-  const [amount, setAmount] = useState(transaction ? String(transaction.amount) : "");
+  const [amount, setAmount] = useState(transaction ? moneyInputText(transaction.amount) : "");
   const [type, setType] = useState<RecurringTransaction["type"]>(transaction?.type ?? "expense");
   const [categoryId, setCategoryId] = useState(
     transaction ? transaction.categoryId ?? findCategoryByPath(transaction.category, categories, transaction.type)?.id ?? "" : "",
@@ -78,9 +79,9 @@ function RecurringForm({ transaction, onSave, onDone }: {
   const save = async (event: FormEvent) => {
     event.preventDefault();
     const category = findCategoryByIdRecursive(categoryId, categories);
-    const numericAmount = Math.round(Number(amount) * 100) / 100;
+    const numericAmount = moneyInput(amount);
     if (description.trim().length < 2) return setError("Enter a description.");
-    if (!(numericAmount > 0)) return setError("Enter an amount above zero.");
+    if (numericAmount === null || numericAmount <= 0) return setError("Enter an amount above zero, in dollars and cents.");
     if (!category) return setError("Choose a category.");
     if (!accountId) return setError("Choose an account.");
     if (!startDate) return setError("Choose a start date.");

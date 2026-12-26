@@ -40,6 +40,7 @@ import {
 } from "@/lib/designated-funds";
 import { formatMoney } from "@/lib/format-money";
 import type { DesignatedFund } from "@/types";
+import { moneyInput, moneyInputText } from "@/lib/money";
 
 function FundDialog({
   fund,
@@ -64,7 +65,7 @@ function FundDialog({
     fund?.expenseCategoryIds ?? [],
   );
   const [openingBalance, setOpeningBalance] = useState(
-    String(fund?.openingBalance ?? 0),
+    moneyInputText(fund?.openingBalance ?? 0),
   );
   const [openingBalanceDate, setOpeningBalanceDate] = useState(
     fund?.openingBalanceDate.slice(0, 10) ?? `${activeYear}-01-01`,
@@ -77,8 +78,8 @@ function FundDialog({
       setError("Enter a fund name and select at least one received and one sent category.");
       return;
     }
-    const balance = Number(openingBalance);
-    if (!Number.isFinite(balance) || !openingBalanceDate) {
+    const balance = moneyInput(openingBalance);
+    if (balance === null || !openingBalanceDate) {
       setError("Enter a valid opening balance and date.");
       return;
     }

@@ -13,6 +13,7 @@ import { calculateAccountBalanceAsOf, ledgerBalanceToStatementBalance, statement
 import { formatMoney } from "@/lib/format-money";
 import { transactionLedgerDate } from "@/lib/ledger-date";
 import type { Account, AccountReconciliation, Transaction } from "@/types";
+import { moneyInput } from "@/lib/money";
 
 type ReconciliationProps = {
   account: Account;
@@ -50,8 +51,9 @@ function ReconciliationForm({ account, transactions, activeYear, onSave, onDone 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const entered = Number(statementBalance);
-  const valid = statementBalance.trim() !== "" && Number.isFinite(entered) && Boolean(statementDate);
+  const typed = moneyInput(statementBalance);
+  const entered = typed ?? 0;
+  const valid = typed !== null && Boolean(statementDate);
   const ledgerBalance = statementDate ? calculateAccountBalanceAsOf(account, transactions, statementDate) : account.openingBalance;
   const ledgerShown = ledgerBalanceToStatementBalance(account, ledgerBalance);
   const internalBalance = valid ? statementBalanceToLedgerBalance(account, entered) : 0;

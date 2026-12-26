@@ -582,6 +582,71 @@ describe("collection-specific contracts", () => {
   });
 });
 
+describe("whole-cent money validation", () => {
+  // Every value here has a binary representation that int(amount * 100) gets wrong, or is an edge.
+  const wholeCents = [0, 1, 113, 1_999, 4_062, 31_228, 52_245, 26_843_565_846, 8_999_999_999_999, 9_000_000_000_000];
+  const fractional: Array<[number, number]> = [[19.999, 1_999], [19.999, 2_000], [1.005, 100], [1.005, 101], [0.001, 0], [89_999_999_999.985, 8_999_999_999_998]];
+  const money = (amount: number, amountMinor: number) => ({ amount, amountMinor, currency: "USD" });
+
+  const unsigned: Array<[string, string, (id: string, amount: number, minor: number) => Record<string, unknown>]> = [
+    ["transactions", "transactions", (id, amount, minor) => manualTransaction(id, money(amount, minor))],
+    ["budgets", "budgets", (id, amount, minor) => ({ id, categoryId: "groceries", ...money(amount, minor), annualAmountMinor: minor, period: "yearly", year: 2026, isFavorite: false })],
+    ["recurring transactions", "recurringTransactions", (id, amount, minor) => ({ id, description: "Rent", ...money(amount, minor), type: "expense", category: "Rent", frequency: "monthly", startDate: "2026-01-01" })],
+  ];
+  const signed: typeof unsigned = [
+    ["account opening balances", "accounts", (id, amount, minor) => manualAccount(id, { openingBalance: amount, openingBalanceMinor: minor })],
+    ["envelope adjustments", "envelopeEvents", (id, amount, minor) => ({ id, envelopeId: "one", type: "adjustment", ...money(amount, minor), date: "2026-01-01", createdAt: "2026-01-01" })],
+  ];
+
+  for (const [label, collectionName, build] of [...unsigned, ...signed]) {
+    const isSigned = signed.some(([name]) => name === label);
+    it(`accepts whole cents and rejects anything else for ${label}`, async () => {
+      const alice = environment.authenticatedContext(ALICE).firestore();
+      const bob = environment.authenticatedContext(BOB).firestore();
+      const write = (db: typeof alice, id: string, amount: number, minor: number) =>
+        setDoc(doc(db, `users/${ALICE}/${collectionName}/${id}`), build(id, amount, minor));
+      for (const minor of wholeCents) {
+        await assertSucceeds(write(alice, `ok-${minor}`, minor / 100, minor));
+        if (minor === 0) continue;
+        const negative = write(alice, `negative-${minor}`, -minor / 100, -minor);
+        await (isSigned ? assertSucceeds(negative) : assertFails(negative));
+      }
+      for (const [index, [amount, minor]] of fractional.entries()) {
+        await assertFails(write(alice, `fraction-${index}`, amount, minor));
+        if (isSigned) await assertFails(write(alice, `negative-fraction-${index}`, -amount, -minor));
+      }
+      await assertFails(write(alice, "off-by-one", 19.99, 1_998));
+      await assertFails(write(alice, "too-large", 90_000_000_000.01, 9_000_000_000_001));
+      await assertFails(write(bob, "other-owner", 19.99, 1_999));
+    });
+  }
+
+  it("accepts and rejects opening balance edits the same way as new accounts", async () => {
+    await seed(`users/${ALICE}/accounts/checking`, manualAccount("checking"));
+    const reference = doc(environment.authenticatedContext(ALICE).firestore(), `users/${ALICE}/accounts/checking`);
+    await assertSucceeds(updateDoc(reference, { openingBalance: 19.99, openingBalanceMinor: 1_999 }));
+    await assertSucceeds(updateDoc(reference, { openingBalance: -1.13, openingBalanceMinor: -113 }));
+    await assertFails(updateDoc(reference, { openingBalance: 19.999, openingBalanceMinor: 1_999 }));
+    await assertFails(updateDoc(reference, { openingBalance: 19.99 }));
+  });
+
+  it("accepts both sides of a transfer with decimal-sensitive amounts and rejects fractional cents", async () => {
+    const alice = environment.authenticatedContext(ALICE).firestore();
+    const transfer = (key: string, amount: number, minor: number) => {
+      const batch = writeBatch(alice);
+      for (const [id, other, direction, accountId] of [[`${key}-out`, `${key}-in`, "out", "checking"], [`${key}-in`, `${key}-out`, "in", "savings"]]) {
+        batch.set(doc(alice, `users/${ALICE}/transactions/${id}`), manualTransaction(id, {
+          ...money(amount, minor), type: "transfer", category: "Transfer", transferId: key, transferDirection: direction, linkedTransactionId: other, accountId,
+        }));
+      }
+      return batch.commit();
+    };
+    await assertSucceeds(transfer("small", 19.99, 1_999));
+    await assertSucceeds(transfer("large", 89_999_999_999.99, 8_999_999_999_999));
+    await assertFails(transfer("fraction", 19.999, 1_999));
+  });
+});
+
 describe("server-owned collections", () => {
   const protectedCollections = [
     "plaidItems",
