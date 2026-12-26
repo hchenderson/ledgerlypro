@@ -29,4 +29,7 @@ whose budget is larger than you remember setting. It also cannot tell which
 amount was intended, so any correction is a decision for the owner, budget by
 budget, in the edit form.
 
-No production data has been read for this document.
+On 2026-12-26, with the owner's permission, the owner's live budgets were read
+once and assessed. Nothing was written and the copy was deleted. No budget was
+flagged. Firestore's own timestamps agree: no budget had been changed since the
+defect was introduced on 2026-12-13, so none needs correcting.
