@@ -2,17 +2,19 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { format } from "date-fns";
-import { Edit3, Landmark, PlusCircle, Trash2 } from "lucide-react";
-
+import { ReportDocument, ReportSection, ReportTable } from "@/components/reports/report-document";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { CategoryMultiSelect } from "@/components/category-selector";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -24,14 +26,6 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import { useAuth } from "@/hooks/use-auth";
 import { useCategories } from "@/hooks/use-categories";
 import {
@@ -44,21 +38,19 @@ import {
   computeDesignatedFundResult,
   computeOperatingSummary,
 } from "@/lib/designated-funds";
+import { formatMoney } from "@/lib/format-money";
 import type { DesignatedFund } from "@/types";
-
-const currency = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-});
 
 function FundDialog({
   fund,
   open,
   onOpenChange,
+  onDelete,
 }: {
   fund?: DesignatedFund;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onDelete?: () => void;
 }) {
   const { activeYear } = useAuth();
   const { categories } = useCategories();
@@ -118,9 +110,9 @@ function FundDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>{fund ? "Edit designated fund" : "Create designated fund"}</DialogTitle>
+          <DialogTitle>{fund ? "Edit designated fund" : "New designated fund"}</DialogTitle>
           <DialogDescription>
-            Pair the categories used when money is received and sent. Ledgerly will calculate the amount held and remove both sides from church operations.
+            Choose the categories used when this money comes in and when it is sent on. Both are left out of church operations.
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-4 py-2 sm:grid-cols-2">
@@ -131,7 +123,7 @@ function FundDialog({
           <div className="space-y-2"><Label htmlFor="fund-opening-date">Balance as of</Label><Input id="fund-opening-date" type="date" value={openingBalanceDate} onChange={(event) => setOpeningBalanceDate(event.target.value)} /></div>
         </div>
         {error ? <p className="text-sm font-medium text-destructive">{error}</p> : null}
-        <DialogFooter><Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button><Button onClick={() => void save()} disabled={saving}>{saving ? "Saving…" : "Save fund"}</Button></DialogFooter>
+        <DialogFooter>{onDelete ? <Button variant="outline" className="text-destructive sm:mr-auto" onClick={onDelete}>Delete…</Button> : null}<Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button><Button onClick={() => void save()} disabled={saving}>{saving ? "Saving…" : "Save fund"}</Button></DialogFooter>
       </DialogContent>
     </Dialog>
   );
@@ -144,6 +136,7 @@ export function DesignatedFundsReport() {
   const { toast } = useToast();
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<DesignatedFund>();
+  const [deleting, setDeleting] = useState<DesignatedFund>();
   const [from, setFrom] = useState(`${activeYear}-01-01`);
   const [to, setTo] = useState(`${activeYear}-12-31`);
   useEffect(() => {
@@ -188,46 +181,94 @@ export function DesignatedFundsReport() {
   const spent = results.reduce((sum, result) => sum + result.spent, 0);
   const held = results.reduce((sum, result) => sum + result.endingBalance, 0);
 
+  const removeFund = async (fund: DesignatedFund) => {
+    try {
+      await deleteFund(fund.id);
+      toast({ title: `${fund.name} deleted` });
+    } catch (error) {
+      console.error("Could not delete the fund", error);
+      toast({ variant: "destructive", title: "The fund was not deleted", description: "Try again." });
+    }
+  };
+
   if (loading || transactionsLoading) return <p className="text-muted-foreground">Loading designated funds…</p>;
 
+  const inverted = from > to;
+
   return (
-    <div className="space-y-5">
-      <Card className="border-primary/20 bg-secondary/20">
-        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div><CardTitle className="flex items-center gap-2"><Landmark className="h-5 w-5" /> Church operations and designated funds</CardTitle><CardDescription>One combined bank deposit can be split into general and designated income without changing the account balance.</CardDescription></div>
-          <Button onClick={() => setCreating(true)}><PlusCircle className="mr-2 h-4 w-4" /> Add fund</Button>
-        </CardHeader>
-      </Card>
-      <Card>
-        <CardHeader><CardTitle className="text-base">Reporting period</CardTitle><CardDescription>Choose the exact dates you are reporting to the church.</CardDescription></CardHeader>
-        <CardContent className="grid gap-3 sm:grid-cols-3">
-          <div className="space-y-2"><Label>Preset</Label><Select onValueChange={applyPreset}><SelectTrigger><SelectValue placeholder="Custom dates" /></SelectTrigger><SelectContent><SelectItem value="full">Full year</SelectItem><SelectItem value="h1">First half</SelectItem><SelectItem value="h2">Second half</SelectItem><SelectItem value="q1">Q1</SelectItem><SelectItem value="q2">Q2</SelectItem><SelectItem value="q3">Q3</SelectItem><SelectItem value="q4">Q4</SelectItem></SelectContent></Select></div>
-          <div className="space-y-2"><Label htmlFor="designated-from">From</Label><Input id="designated-from" type="date" value={from} onChange={(event) => setFrom(event.target.value)} /></div>
-          <div className="space-y-2"><Label htmlFor="designated-to">To</Label><Input id="designated-to" type="date" value={to} onChange={(event) => setTo(event.target.value)} /></div>
-        </CardContent>
-      </Card>
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end gap-3 print:hidden">
+        <div className="space-y-1.5"><Label htmlFor="designated-preset">Period</Label><Select onValueChange={applyPreset}><SelectTrigger id="designated-preset" className="w-40"><SelectValue placeholder="Choose dates" /></SelectTrigger><SelectContent><SelectItem value="full">Full year</SelectItem><SelectItem value="h1">First half</SelectItem><SelectItem value="h2">Second half</SelectItem><SelectItem value="q1">Quarter 1</SelectItem><SelectItem value="q2">Quarter 2</SelectItem><SelectItem value="q3">Quarter 3</SelectItem><SelectItem value="q4">Quarter 4</SelectItem></SelectContent></Select></div>
+        <div className="space-y-1.5"><Label htmlFor="designated-from">From</Label><Input id="designated-from" type="date" className="w-40" value={from} onChange={(event) => setFrom(event.target.value)} /></div>
+        <div className="space-y-1.5"><Label htmlFor="designated-to">To</Label><Input id="designated-to" type="date" className="w-40" value={to} onChange={(event) => setTo(event.target.value)} /></div>
+        {funds.length > 0 ? <Button variant="outline" className="font-normal" onClick={() => window.print()}>Print</Button> : null}
+        <Button className="sm:ml-auto" onClick={() => setCreating(true)}>New fund</Button>
+        {inverted ? <p className="w-full text-sm text-muted-foreground">The first date is after the last, so the report reads them the other way round.</p> : null}
+      </div>
       {funds.length === 0 ? (
-        <Card><CardHeader><CardTitle>No designated funds configured</CardTitle><CardDescription>Create a fund, pair its received and sent categories, then split combined deposits from Transactions.</CardDescription></CardHeader></Card>
+        <p className="max-w-prose text-muted-foreground">No designated funds yet. A fund pairs the category you receive money under with the category you send it from, and reports both apart from church operations.</p>
       ) : (
-        <>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-            <Card><CardHeader><CardDescription>Church income</CardDescription><CardTitle>{currency.format(operating.income)}</CardTitle></CardHeader></Card>
-            <Card><CardHeader><CardDescription>Church spending</CardDescription><CardTitle>{currency.format(operating.expenses)}</CardTitle></CardHeader></Card>
-            <Card><CardHeader><CardDescription>Operating result</CardDescription><CardTitle>{currency.format(operating.net)}</CardTitle></CardHeader></Card>
-            <Card><CardHeader><CardDescription>Designated received</CardDescription><CardTitle>{currency.format(received)}</CardTitle></CardHeader></Card>
-            <Card><CardHeader><CardDescription>Designated held</CardDescription><CardTitle>{currency.format(held)}</CardTitle></CardHeader></Card>
-          </div>
-          <Card>
-            <CardHeader><CardTitle>Designated fund activity</CardTitle><CardDescription>{format(range.from, "MMM d, yyyy")}–{format(range.to, "MMM d, yyyy")} · Opening + received − sent = ending amount held. The opening figure carries money across reporting periods.</CardDescription></CardHeader>
-            <CardContent className="overflow-x-auto">
-              <Table><TableHeader><TableRow><TableHead>Fund</TableHead><TableHead className="text-right">Opening</TableHead><TableHead className="text-right">Received</TableHead><TableHead className="text-right">Sent</TableHead><TableHead className="text-right">Change</TableHead><TableHead className="text-right">Ending held</TableHead><TableHead><span className="sr-only">Actions</span></TableHead></TableRow></TableHeader><TableBody>{results.map((result) => <TableRow key={result.fund.id}><TableCell><p className="font-medium">{result.fund.name}</p><p className="text-xs text-muted-foreground">Opening confirmed {format(new Date(result.fund.openingBalanceDate), "MMM d, yyyy")}</p></TableCell><TableCell className="text-right tabular-nums">{currency.format(result.openingBalance)}</TableCell><TableCell className="text-right tabular-nums">{currency.format(result.received)}</TableCell><TableCell className="text-right tabular-nums">{currency.format(result.spent)}</TableCell><TableCell className="text-right tabular-nums">{currency.format(result.change)}</TableCell><TableCell className="text-right font-semibold tabular-nums">{currency.format(result.endingBalance)}</TableCell><TableCell><div className="flex justify-end"><Button variant="ghost" size="icon" onClick={() => setEditing(result.fund)} aria-label={`Edit ${result.fund.name}`}><Edit3 className="h-4 w-4" /></Button><Button variant="ghost" size="icon" onClick={() => void deleteFund(result.fund.id).then(() => toast({ title: "Designated fund removed", description: "Transactions and categories were not deleted." }))} aria-label={`Delete ${result.fund.name}`}><Trash2 className="h-4 w-4" /></Button></div></TableCell></TableRow>)}</TableBody></Table>
-            </CardContent>
-          </Card>
-          <p className="text-sm text-muted-foreground">Designated funds received {currency.format(received)} and sent {currency.format(spent)} during this period. These amounts are excluded from the church operating cards above.</p>
-        </>
+        <ReportDocument
+          id="designated-funds-report"
+          title="Church operations and designated funds"
+          facts={[`${format(range.from, "MMM d, yyyy")}–${format(range.to, "MMM d, yyyy")}`]}
+        >
+          <ReportSection id="designated-operations" title="Church operations" note="Designated money is left out of these figures.">
+            <ReportTable
+              label="Church operations"
+              columns={[{ label: "Figure" }, { label: "Amount", numeric: true }]}
+              rows={[
+                { key: "income", cells: ["Income", formatMoney(operating.income)] },
+                { key: "spending", cells: ["Spending", formatMoney(operating.expenses)] },
+                { key: "result", total: true, cells: ["Operating result", formatMoney(operating.net)] },
+              ]}
+            />
+          </ReportSection>
+          <ReportSection id="designated-activity" title="Designated funds">
+            <ReportTable
+              label="Designated funds"
+              columns={[
+                { label: "Fund" },
+                { label: "Opening", numeric: true, wide: true },
+                { label: "Received", numeric: true },
+                { label: "Sent", numeric: true },
+                { label: "Held at the end", numeric: true },
+              ]}
+              rows={[
+                ...results.map((result) => ({
+                  key: result.fund.id,
+                  cells: [
+                    <button key="name" type="button" className="text-left text-link" aria-label={`Edit ${result.fund.name}`} onClick={() => setEditing(result.fund)}>{result.fund.name}</button>,
+                    formatMoney(result.openingBalance),
+                    formatMoney(result.received),
+                    formatMoney(result.spent),
+                    formatMoney(result.endingBalance),
+                  ],
+                })),
+                {
+                  key: "total",
+                  total: true,
+                  cells: ["Total", formatMoney(results.reduce((sum, result) => sum + result.openingBalance, 0)), formatMoney(received), formatMoney(spent), formatMoney(held)],
+                },
+              ]}
+            />
+          </ReportSection>
+        </ReportDocument>
       )}
       {creating ? <FundDialog open={creating} onOpenChange={setCreating} /> : null}
-      {editing ? <FundDialog key={editing.id} fund={editing} open={Boolean(editing)} onOpenChange={(open) => { if (!open) setEditing(undefined); }} /> : null}
+      {editing ? <FundDialog key={editing.id} fund={editing} open={Boolean(editing)} onOpenChange={(open) => { if (!open) setEditing(undefined); }} onDelete={() => { setDeleting(editing); setEditing(undefined); }} /> : null}
+      <AlertDialog open={Boolean(deleting)} onOpenChange={(open) => { if (!open) setDeleting(undefined); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete {deleting?.name}?</AlertDialogTitle>
+            <AlertDialogDescription>Its money goes back into church operations in this report. Transactions and categories are not deleted.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction className="bg-destructive text-destructive-foreground hover:bg-destructive/90" onClick={() => { if (deleting) void removeFund(deleting); }}>Delete fund</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

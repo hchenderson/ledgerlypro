@@ -11,6 +11,8 @@ export interface ReportPdfTable {
   description?: string;
   columns: string[];
   rows: string[][];
+  /** The last row is a total: ruled above and set in bold. */
+  totalRow?: boolean;
   summaryOnly?: boolean;
 }
 
@@ -31,15 +33,25 @@ export type ReportPdfMode = "summary" | "detailed";
 
 const PAGE_WIDTH = 612;
 const PAGE_HEIGHT = 792;
-const MARGIN_X = 44;
-const TOP_CONTENT = 82;
-const BOTTOM_CONTENT = 52;
+const MARGIN_X = 54;
+const TOP_CONTENT = 60;
+const BOTTOM_CONTENT = 56;
 const CONTENT_WIDTH = PAGE_WIDTH - MARGIN_X * 2;
-const EMERALD: [number, number, number] = [40, 89, 67];
-const NAVY: [number, number, number] = [41, 58, 94];
-const MUTED: [number, number, number] = [100, 116, 109];
-const BORDER: [number, number, number] = [214, 224, 219];
-const MINT: [number, number, number] = [240, 249, 245];
+const CELL_GAP = 12;
+const INK: [number, number, number] = [30, 36, 33];
+const MUTED: [number, number, number] = [90, 99, 93];
+const RULE: [number, number, number] = [169, 175, 167];
+const HAIRLINE: [number, number, number] = [220, 221, 214];
+
+/** The built-in PDF fonts have no true minus sign or thin arrows. */
+function pdfText(value: unknown) {
+  return String(value ?? "").replace(/\u2212/g, "-").replace(/\u203a/g, ">");
+}
+
+/** Figures line up on the right; words start on the left. */
+function isFigure(value: string) {
+  return value === "" || /^[+-]?\$?[\d,]+(\.\d+)?%?( pts)?( (over|under))?$/.test(value) || value === "None";
+}
 
 function safeFilename(value: string) {
   return (
@@ -71,36 +83,26 @@ async function createReportPdf(
   });
   let y = TOP_CONTENT;
 
-  const drawPageHeader = () => {
-    pdf.setFillColor(...EMERALD);
-    pdf.rect(0, 0, PAGE_WIDTH, 54, "F");
-    pdf.setTextColor(255, 255, 255);
-    pdf.setFont("helvetica", "bold");
-    pdf.setFontSize(17);
-    pdf.text("Ledgerly Pro", MARGIN_X, 33);
-    pdf.setFont("helvetica", "normal");
-    pdf.setFontSize(9);
-    pdf.text(mode === "summary" ? "SUMMARY REPORT" : "DETAILED REPORT", PAGE_WIDTH - MARGIN_X, 32, {
-      align: "right",
-    });
-    pdf.setTextColor(...NAVY);
+  const setFont = (family: "times" | "helvetica", style: "normal" | "bold", size: number, color = INK) => {
+    pdf.setFont(family, style);
+    pdf.setFontSize(size);
+    pdf.setTextColor(...color);
+  };
+
+  const rule = (color: [number, number, number], width: number, at = y) => {
+    pdf.setDrawColor(...color);
+    pdf.setLineWidth(width);
+    pdf.line(MARGIN_X, at, PAGE_WIDTH - MARGIN_X, at);
   };
 
   const drawPageFooter = (pageNumber: number, totalPages: number) => {
-    pdf.setDrawColor(...BORDER);
-    pdf.line(MARGIN_X, PAGE_HEIGHT - 36, PAGE_WIDTH - MARGIN_X, PAGE_HEIGHT - 36);
-    pdf.setFont("helvetica", "normal");
-    pdf.setFontSize(8);
-    pdf.setTextColor(...MUTED);
-    pdf.text("Ledgerly Pro - Clarity today. Freedom tomorrow.", MARGIN_X, PAGE_HEIGHT - 21);
-    pdf.text(`Page ${pageNumber} of ${totalPages}`, PAGE_WIDTH - MARGIN_X, PAGE_HEIGHT - 21, {
-      align: "right",
-    });
+    setFont("helvetica", "normal", 8, MUTED);
+    pdf.text(pdfText(`${data.title}, ${data.dateRange}`), MARGIN_X, PAGE_HEIGHT - 30, { maxWidth: CONTENT_WIDTH - 80 });
+    pdf.text(`Page ${pageNumber} of ${totalPages}`, PAGE_WIDTH - MARGIN_X, PAGE_HEIGHT - 30, { align: "right" });
   };
 
   const addPage = () => {
     pdf.addPage();
-    drawPageHeader();
     y = TOP_CONTENT;
   };
 
@@ -108,158 +110,113 @@ async function createReportPdf(
     if (y + height > PAGE_HEIGHT - BOTTOM_CONTENT) addPage();
   };
 
+  const paragraph = (text: string) => {
+    const lines: string[] = pdf.splitTextToSize(pdfText(text), CONTENT_WIDTH);
+    for (const line of lines) {
+      ensureSpace(14);
+      pdf.text(line, MARGIN_X, y);
+      y += 14;
+    }
+  };
+
+  /** Keeps a heading on the same page as at least the first rows under it. */
   const sectionHeading = (title: string, description?: string) => {
-    ensureSpace(description ? 48 : 30);
-    pdf.setTextColor(...NAVY);
-    pdf.setFont("helvetica", "bold");
-    pdf.setFontSize(13);
-    pdf.text(title, MARGIN_X, y);
-    y += 8;
-    pdf.setDrawColor(...EMERALD);
-    pdf.setLineWidth(1.5);
-    pdf.line(MARGIN_X, y, MARGIN_X + 42, y);
-    y += 13;
+    ensureSpace(description ? 84 : 70);
+    setFont("times", "bold", 13);
+    pdf.text(pdfText(title), MARGIN_X, y);
+    y += 14;
     if (description) {
-      pdf.setFont("helvetica", "normal");
-      pdf.setFontSize(8.5);
-      pdf.setTextColor(...MUTED);
-      const lines = pdf.splitTextToSize(description, CONTENT_WIDTH);
+      setFont("helvetica", "normal", 8.5, MUTED);
+      const lines: string[] = pdf.splitTextToSize(pdfText(description), CONTENT_WIDTH);
       pdf.text(lines, MARGIN_X, y);
-      y += lines.length * 10 + 6;
+      y += lines.length * 11 + 2;
     }
   };
 
   const drawTable = (table: ReportPdfTable) => {
     if (table.rows.length === 0) return;
-    sectionHeading(table.title, table.description);
-    const columnCount = table.columns.length;
-    const columnWidth = CONTENT_WIDTH / columnCount;
+    const rows = table.rows.map((row) => table.columns.map((_, index) => pdfText(row[index])));
+    const figures = table.columns.map((_, index) => index > 0 && rows.every((row) => isFigure(row[index])));
+    setFont("helvetica", "bold", 9);
+    const natural = table.columns.map((column, index) =>
+      Math.max(pdf.getTextWidth(column), ...rows.map((row) => pdf.getTextWidth(row[index]))) + 1,
+    );
+    // Figures keep their full width; the columns of words share what is left.
+    const available = CONTENT_WIDTH - CELL_GAP * (table.columns.length - 1);
+    const figureWidth = natural.reduce((sum, width, index) => sum + (figures[index] ? width : 0), 0);
+    const wordWidth = natural.reduce((sum, width, index) => sum + (figures[index] ? 0 : width), 0);
+    const widths = natural.map((width, index) =>
+      figures[index] ? width : (width / wordWidth) * Math.max(80, available - figureWidth),
+    );
+    const starts = widths.map((_, index) =>
+      widths.slice(0, index).reduce((sum, width) => sum + width + CELL_GAP, MARGIN_X),
+    );
+    const cell = (text: string | string[], index: number, at: number) =>
+      figures[index]
+        ? pdf.text(text, starts[index] + widths[index], at, { align: "right" })
+        : pdf.text(text, starts[index], at);
+
     const drawHeader = () => {
-      ensureSpace(24);
-      pdf.setFillColor(...EMERALD);
-      pdf.rect(MARGIN_X, y, CONTENT_WIDTH, 22, "F");
-      pdf.setTextColor(255, 255, 255);
-      pdf.setFont("helvetica", "bold");
-      pdf.setFontSize(8);
-      table.columns.forEach((column, index) => {
-        pdf.text(column, MARGIN_X + index * columnWidth + 6, y + 14, {
-          maxWidth: columnWidth - 12,
-        });
-      });
-      y += 22;
+      setFont("helvetica", "normal", 8.5, MUTED);
+      table.columns.forEach((column, index) => cell(pdfText(column), index, y + 6));
+      y += 12;
+      rule(RULE, 0.75);
     };
+
+    sectionHeading(table.title, table.description);
     drawHeader();
-    table.rows.forEach((row, rowIndex) => {
-      const lineSets = row.map((cell) =>
-        pdf.splitTextToSize(String(cell ?? ""), columnWidth - 12),
-      );
-      const rowHeight = Math.max(22, Math.max(...lineSets.map((lines) => lines.length)) * 10 + 8);
-      if (y + rowHeight > PAGE_HEIGHT - BOTTOM_CONTENT) {
+    rows.forEach((row, rowIndex) => {
+      const total = Boolean(table.totalRow) && rowIndex === rows.length - 1;
+      setFont("helvetica", total ? "bold" : "normal", 9);
+      const lines: string[][] = row.map((text, index) => (figures[index] ? [text] : pdf.splitTextToSize(text, widths[index])));
+      const height = Math.max(...lines.map((item) => item.length)) * 11 + 6;
+      if (y + height > PAGE_HEIGHT - BOTTOM_CONTENT) {
         addPage();
-        sectionHeading(`${table.title} (continued)`);
+        setFont("times", "bold", 11);
+        pdf.text(pdfText(`${table.title}, continued`), MARGIN_X, y);
+        y += 12;
         drawHeader();
+        setFont("helvetica", total ? "bold" : "normal", 9);
       }
-      if (rowIndex % 2 === 0) {
-        pdf.setFillColor(...MINT);
-        pdf.rect(MARGIN_X, y, CONTENT_WIDTH, rowHeight, "F");
-      }
-      pdf.setDrawColor(...BORDER);
-      pdf.line(MARGIN_X, y + rowHeight, PAGE_WIDTH - MARGIN_X, y + rowHeight);
-      pdf.setTextColor(...NAVY);
-      pdf.setFont("helvetica", "normal");
-      pdf.setFontSize(8);
-      lineSets.forEach((lines, index) => {
-        pdf.text(lines, MARGIN_X + index * columnWidth + 6, y + 13, {
-          maxWidth: columnWidth - 12,
-        });
-      });
-      y += rowHeight;
+      if (total) rule(INK, 0.75);
+      lines.forEach((text, index) => cell(text, index, y + 11));
+      y += height;
+      rule(total ? INK : HAIRLINE, total ? 0.75 : 0.5);
     });
-    y += 16;
+    y += 26;
   };
 
-  drawPageHeader();
-  pdf.setTextColor(...NAVY);
-  pdf.setFont("helvetica", "bold");
-  pdf.setFontSize(23);
-  const titleLines = pdf.splitTextToSize(data.title, CONTENT_WIDTH);
+  setFont("times", "bold", 22);
+  const titleLines: string[] = pdf.splitTextToSize(pdfText(data.title), CONTENT_WIDTH);
   pdf.text(titleLines, MARGIN_X, y);
-  y += titleLines.length * 27 + 4;
-  pdf.setFont("helvetica", "normal");
-  pdf.setFontSize(10);
-  pdf.setTextColor(...MUTED);
-  pdf.text(data.dateRange, MARGIN_X, y);
-  y += 16;
-  pdf.text(`Generated ${data.generatedAt}`, MARGIN_X, y);
-  y += 23;
-
-  if (data.metadata.length > 0) {
-    ensureSpace(data.metadata.length * 16 + 18);
-    pdf.setFillColor(...MINT);
-    pdf.roundedRect(MARGIN_X, y, CONTENT_WIDTH, data.metadata.length * 16 + 12, 5, 5, "F");
-    let metadataY = y + 17;
-    data.metadata.forEach((item) => {
-      pdf.setFont("helvetica", "bold");
-      pdf.setFontSize(8.5);
-      pdf.setTextColor(...EMERALD);
-      pdf.text(`${item.label}:`, MARGIN_X + 10, metadataY);
-      pdf.setFont("helvetica", "normal");
-      pdf.setTextColor(...NAVY);
-      pdf.text(item.value, MARGIN_X + 92, metadataY, { maxWidth: CONTENT_WIDTH - 112 });
-      metadataY += 16;
-    });
-    y += data.metadata.length * 16 + 24;
+  y += titleLines.length * 24 - 4;
+  setFont("helvetica", "normal", 10.5);
+  pdf.text(pdfText(data.dateRange), MARGIN_X, y);
+  y += 15;
+  setFont("helvetica", "normal", 9, MUTED);
+  for (const line of [...data.metadata.map((item) => `${item.label}: ${item.value}`), `Generated ${data.generatedAt}`]) {
+    const lines: string[] = pdf.splitTextToSize(pdfText(line), CONTENT_WIDTH);
+    pdf.text(lines, MARGIN_X, y);
+    y += lines.length * 12;
   }
+  rule(INK, 1.5);
+  y += 28;
 
-  sectionHeading("Financial summary");
-  const metricWidth = (CONTENT_WIDTH - 10) / 2;
-  data.metrics.forEach((metric, index) => {
-    if (index % 2 === 0) ensureSpace(62);
-    const column = index % 2;
-    const x = MARGIN_X + column * (metricWidth + 10);
-    pdf.setFillColor(250, 252, 251);
-    pdf.setDrawColor(...BORDER);
-    pdf.roundedRect(x, y, metricWidth, 52, 5, 5, "FD");
-    pdf.setFont("helvetica", "normal");
-    pdf.setFontSize(8);
-    pdf.setTextColor(...MUTED);
-    pdf.text(metric.label, x + 10, y + 14);
-    pdf.setFont("helvetica", "bold");
-    pdf.setFontSize(14);
-    pdf.setTextColor(...NAVY);
-    pdf.text(pdf.splitTextToSize(metric.value, metricWidth - 20), x + 10, y + 34);
-    if (metric.note) {
-      pdf.setFont("helvetica", "normal");
-      pdf.setFontSize(7);
-      pdf.setTextColor(...MUTED);
-      pdf.text(metric.note, x + 10, y + 46, { maxWidth: metricWidth - 20 });
-    }
-    if (column === 1 || index === data.metrics.length - 1) y += 62;
+  drawTable({
+    title: "Financial summary",
+    columns: data.metrics.some((metric) => metric.note) ? ["Figure", "Amount", "Note"] : ["Figure", "Amount"],
+    rows: data.metrics.map((metric) => [metric.label, metric.value, metric.note ?? ""]),
   });
 
   if (data.insights.length > 0) {
     sectionHeading("What changed");
-    data.insights.forEach((insight) => {
-      const lines = pdf.splitTextToSize(insight, CONTENT_WIDTH - 24);
-      const height = lines.length * 11 + 16;
-      ensureSpace(height);
-      pdf.setFillColor(...MINT);
-      pdf.roundedRect(MARGIN_X, y, CONTENT_WIDTH, height, 4, 4, "F");
-      pdf.setFillColor(...EMERALD);
-      pdf.circle(MARGIN_X + 11, y + 12, 2.5, "F");
-      pdf.setFont("helvetica", "normal");
-      pdf.setFontSize(8.5);
-      pdf.setTextColor(...NAVY);
-      pdf.text(lines, MARGIN_X + 21, y + 14);
-      y += height + 6;
-    });
-    y += 8;
+    y += 4;
+    setFont("times", "normal", 11.5);
+    paragraph(data.insights.join(" "));
+    y += 18;
   }
 
-  const tables = data.tables.filter(
-    (table) => mode === "detailed" || table.summaryOnly,
-  );
-  for (const table of tables) drawTable(table);
+  for (const table of data.tables.filter((item) => mode === "detailed" || item.summaryOnly)) drawTable(table);
 
   if (mode === "detailed") {
     const html2canvas =
@@ -306,18 +263,14 @@ async function createReportPdf(
     }
 
     drawTable({
-      title: "Transaction detail",
-      description: "All entries included by the report filters.",
-      columns: ["Date", "Description", "Account", "Category", "Type", "Amount"],
+      title: "Transactions",
+      columns: ["Date", "Description", "Account", "Category", "Amount"],
       rows: data.transactions.map((transaction) => [
         transaction.date.slice(0, 10),
         transaction.description || "",
         data.accountName(transaction.accountId),
-        transaction.category || "Uncategorized",
-        transaction.type === "transfer"
-          ? `Transfer ${transaction.transferDirection ?? ""}`.trim()
-          : transaction.type,
-        `${transaction.type === "expense" || transaction.transferDirection === "out" ? "-" : "+"}${currencyAmount(transaction.amount)}`,
+        transaction.type === "transfer" ? "Transfer" : transaction.category || "Uncategorized",
+        `${transaction.type === "expense" || transaction.transferDirection === "out" ? "-" : ""}${currencyAmount(transaction.amount)}`,
       ]),
     });
   }
@@ -330,8 +283,8 @@ async function createReportPdf(
   pdf.setProperties({
     title: data.title,
     subject: `${mode === "summary" ? "Summary" : "Detailed"} Ledgerly financial report`,
-    author: "Ledgerly Pro",
-    creator: "Ledgerly Pro",
+    author: "Ledgerly",
+    creator: "Ledgerly",
   });
   return pdf;
 }

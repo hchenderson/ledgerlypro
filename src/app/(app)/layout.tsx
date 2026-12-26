@@ -162,7 +162,7 @@ function MainAppShell({ children }: { children: React.ReactNode }) {
         <SidebarProvider>
             <a
                 href="#main-content"
-                className="fixed left-3 top-[calc(env(safe-area-inset-top)+0.75rem)] z-[100] -translate-y-24 rounded-md bg-primary px-4 py-2 font-semibold text-primary-foreground transition-transform focus:translate-y-0"
+                className="print:hidden fixed left-3 top-[calc(env(safe-area-inset-top)+0.75rem)] z-[100] -translate-y-24 rounded-md bg-primary px-4 py-2 font-semibold text-primary-foreground transition-transform focus:translate-y-0"
             >
                 Skip to main content
             </a>
@@ -302,18 +302,18 @@ function MainAppShell({ children }: { children: React.ReactNode }) {
                         />
                     ) : null}
                 </header>
-                <ComparisonStatus />
-                <div className={cn("ledgerly-app-content min-w-0 flex-1", showAds && "ledgerly-app-content--with-ads")}>
+                <div className="print:hidden"><ComparisonStatus /></div>
+                <div className={cn("ledgerly-app-content min-w-0 flex-1 print:pb-0", showAds && "ledgerly-app-content--with-ads")}>
                     <main
                         id="main-content"
                         tabIndex={-1}
-                        className="min-w-0 max-w-full flex-1 overflow-y-auto p-4 outline-none md:px-8 md:py-6 xl:px-12"
+                        className="min-w-0 max-w-full flex-1 overflow-y-auto p-4 outline-none md:px-8 md:py-6 xl:px-12 print:overflow-visible print:p-0"
                     >
                         {children}
                     </main>
                 </div>
                  {showAds && (
-                    <footer className="ledgerly-ad-footer fixed right-0 z-30 w-full transition-[width] md:w-[calc(100%-13.25rem)] peer-data-[collapsible=icon]:w-[calc(100%-3rem)]">
+                    <footer className="ledgerly-ad-footer fixed right-0 print:hidden z-30 w-full transition-[width] md:w-[calc(100%-13.25rem)] peer-data-[collapsible=icon]:w-[calc(100%-3rem)]">
                         <AdBanner showAds={showAds} slot="9876543210" className="mx-auto" />
                     </footer>
                 )}

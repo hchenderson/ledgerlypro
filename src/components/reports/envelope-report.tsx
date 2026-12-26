@@ -1,37 +1,13 @@
 "use client";
 
 import { useMemo } from "react";
-import {
-  AlertTriangle,
-  ArrowRightLeft,
-  BarChart3,
-  CheckCircle2,
-  WalletCards,
-} from "lucide-react";
+import Link from "next/link";
 
-import { Badge } from "@/components/ui/badge";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { ReportDocument, ReportSection, ReportTable } from "@/components/reports/report-document";
+import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/use-auth";
 import { useEnvelopes } from "@/hooks/use-envelopes";
-
-const currency = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-});
+import { formatMoney } from "@/lib/format-money";
 
 export function EnvelopeReportView() {
   const { activeYear } = useAuth();
@@ -102,75 +78,71 @@ export function EnvelopeReportView() {
     };
   });
 
-  if (loading) return <p className="text-muted-foreground">Loading envelope report…</p>;
+  if (loading) return <p role="status" className="text-muted-foreground">Loading the envelope report…</p>;
   if (activeEnvelopes.length === 0) {
-    return (
-      <Card>
-        <CardHeader>
-          <CardTitle>No envelope activity</CardTitle>
-          <CardDescription>
-            Set up an envelope on the Budgets page to begin purpose-based reporting.
-          </CardDescription>
-        </CardHeader>
-      </Card>
-    );
+    return <p className="max-w-prose text-muted-foreground">No envelopes yet. Set one up on the <Link href="/budgets" className="text-link text-foreground">Budgets</Link> page.</p>;
   }
 
+  const movement = [
+    { label: "Period" },
+    { label: "Funded", numeric: true },
+    { label: "Released", numeric: true, wide: true },
+    { label: "Spent", numeric: true },
+    { label: "Available at the end", numeric: true },
+  ];
+  const movementRow = (row: (typeof quarterly)[number]) => ({
+    key: row.label,
+    cells: [row.label, formatMoney(row.funded), formatMoney(row.released), formatMoney(row.spent), formatMoney(row.endingAvailable)],
+  });
+
   return (
-    <div className="space-y-5">
-      <Card className="border-primary/20 bg-secondary/20">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2"><WalletCards className="h-5 w-5" /> Envelope performance for {activeYear}</CardTitle>
-          <CardDescription>
-            This report measures assigned money. Transfers remain excluded from the standard income, expense, and net-income reports.
-          </CardDescription>
-        </CardHeader>
-      </Card>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-        <Card><CardHeader><CardDescription>Funded</CardDescription><CardTitle>{currency.format(funded)}</CardTitle></CardHeader></Card>
-        <Card><CardHeader><CardDescription>Spent</CardDescription><CardTitle>{currency.format(spent)}</CardTitle></CardHeader></Card>
-        <Card><CardHeader><CardDescription>Released to Main</CardDescription><CardTitle>{currency.format(released)}</CardTitle></CardHeader></Card>
-        <Card><CardHeader><CardDescription>Ending available</CardDescription><CardTitle>{currency.format(available)}</CardTitle></CardHeader></Card>
-        <Card><CardHeader><CardDescription>Pending commitments</CardDescription><CardTitle>{currency.format(pendingCommitted)}</CardTitle></CardHeader></Card>
-      </div>
-      <Card>
-        <CardHeader><CardTitle className="flex items-center gap-2"><BarChart3 className="h-5 w-5" /> Envelope results</CardTitle><CardDescription>Planned targets compared with available assigned money.</CardDescription></CardHeader>
-        <CardContent className="overflow-x-auto">
-          <Table>
-            <TableHeader><TableRow><TableHead>Envelope</TableHead><TableHead className="text-right">Funded</TableHead><TableHead className="text-right">Spent</TableHead><TableHead className="text-right">Available</TableHead><TableHead className="text-right">Target gap</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
-            <TableBody>
-              {summaries.map((summary) => (
-                <TableRow key={summary.envelope.id}>
-                  <TableCell className="font-medium">{summary.envelope.name}</TableCell>
-                  <TableCell className="text-right tabular-nums">{currency.format(summary.funded)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{currency.format(summary.spent)}</TableCell>
-                  <TableCell className={`text-right tabular-nums ${summary.available < 0 ? "text-destructive" : ""}`}>{currency.format(summary.available)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{currency.format(summary.targetGap)}</TableCell>
-                  <TableCell><Badge variant={summary.status === "overspent" ? "destructive" : summary.status === "underfunded" ? "outline" : "secondary"}>{summary.status === "overspent" ? <AlertTriangle className="mr-1 h-3 w-3" /> : <CheckCircle2 className="mr-1 h-3 w-3" />}{summary.status === "healthy" ? "On track" : summary.status === "underfunded" ? "Underfunded" : "Overspent"}</Badge></TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader><CardTitle>Quarterly envelope performance</CardTitle><CardDescription>Quarter totals use the same envelope events as the monthly view.</CardDescription></CardHeader>
-        <CardContent className="overflow-x-auto">
-          <Table>
-            <TableHeader><TableRow><TableHead>Quarter</TableHead><TableHead className="text-right">Funded</TableHead><TableHead className="text-right">Released</TableHead><TableHead className="text-right">Spent</TableHead><TableHead className="text-right">Ending available</TableHead></TableRow></TableHeader>
-            <TableBody>{quarterly.map((quarter) => <TableRow key={quarter.label}><TableCell className="font-medium">{quarter.label}</TableCell><TableCell className="text-right tabular-nums">{currency.format(quarter.funded)}</TableCell><TableCell className="text-right tabular-nums">{currency.format(quarter.released)}</TableCell><TableCell className="text-right tabular-nums">{currency.format(quarter.spent)}</TableCell><TableCell className="text-right tabular-nums">{currency.format(quarter.endingAvailable)}</TableCell></TableRow>)}</TableBody>
-          </Table>
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader><CardTitle className="flex items-center gap-2"><ArrowRightLeft className="h-5 w-5" /> Monthly movement</CardTitle><CardDescription>Funding and release movement are shown separately from spending.</CardDescription></CardHeader>
-        <CardContent className="overflow-x-auto">
-          <Table>
-            <TableHeader><TableRow><TableHead>Month</TableHead><TableHead className="text-right">Funded</TableHead><TableHead className="text-right">Released</TableHead><TableHead className="text-right">Spent</TableHead><TableHead className="text-right">Ending available</TableHead></TableRow></TableHeader>
-            <TableBody>{monthly.map((month) => <TableRow key={month.label}><TableCell className="font-medium">{month.label}</TableCell><TableCell className="text-right tabular-nums">{currency.format(month.funded)}</TableCell><TableCell className="text-right tabular-nums">{currency.format(month.released)}</TableCell><TableCell className="text-right tabular-nums">{currency.format(month.spent)}</TableCell><TableCell className="text-right tabular-nums">{currency.format(month.endingAvailable)}</TableCell></TableRow>)}</TableBody>
-          </Table>
-        </CardContent>
-      </Card>
+    <div className="space-y-6">
+      <Button variant="outline" className="font-normal print:hidden" onClick={() => window.print()}>Print</Button>
+      <ReportDocument
+        id="envelope-report"
+        title={`Envelopes in ${activeYear}`}
+        facts={[`Jan 1, ${activeYear}–Dec 31, ${activeYear}`, "Money set aside for a purpose. Moving it between envelopes is not income or an expense."]}
+      >
+        <ReportSection
+          id="envelope-results"
+          title="Each envelope"
+          note={pendingCommitted > 0 ? `Pending bank entries will use another ${formatMoney(pendingCommitted)}.` : undefined}
+        >
+          <ReportTable
+            label="Each envelope"
+            columns={[
+              { label: "Envelope" },
+              { label: "Funded", numeric: true, wide: true },
+              { label: "Released", numeric: true, wide: true },
+              { label: "Spent", numeric: true },
+              { label: "Available", numeric: true },
+              { label: "Short of target", numeric: true, wide: true },
+              { label: "Status", wide: true },
+            ]}
+            rows={[
+              ...summaries.map((summary) => ({
+                key: summary.envelope.id,
+                cells: [
+                  summary.envelope.name,
+                  formatMoney(summary.funded),
+                  formatMoney(summary.released),
+                  formatMoney(summary.spent),
+                  <span key="available" className={summary.available < 0 ? "text-destructive" : undefined}>{formatMoney(summary.available)}</span>,
+                  formatMoney(summary.targetGap),
+                  summary.status === "healthy" ? "On track" : summary.status === "underfunded" ? "Underfunded" : "Overspent",
+                ],
+              })),
+              { key: "total", total: true, cells: ["Total", formatMoney(funded), formatMoney(released), formatMoney(spent), formatMoney(available), "", ""] },
+            ]}
+          />
+        </ReportSection>
+        <ReportSection id="envelope-quarters" title="By quarter">
+          <ReportTable label="By quarter" columns={movement} rows={quarterly.map(movementRow)} />
+        </ReportSection>
+        <ReportSection id="envelope-months" title="By month">
+          <ReportTable label="By month" columns={movement} rows={monthly.map(movementRow)} />
+        </ReportSection>
+      </ReportDocument>
     </div>
   );
 }

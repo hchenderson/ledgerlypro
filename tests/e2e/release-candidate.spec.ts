@@ -452,7 +452,7 @@ test("authenticated owner release workflows stay isolated and preserve financial
   await expect(page.getByRole("button", { name: "Edit Supplies budget" })).toBeVisible();
 
   await page.goto("/reports");
-  await page.getByRole("tab", { name: "Advanced" }).click();
+  await page.getByRole("tab", { name: "Quarterly" }).click();
   await page.getByRole("button", { name: "Generate a new quarterly report" }).click();
   const quarterlyDialog = page.getByRole("dialog", { name: "Generate Quarterly Report" });
   await quarterlyDialog.getByRole("button", { name: /Reference date:/ }).click();

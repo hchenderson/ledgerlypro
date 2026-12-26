@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { format, getQuarter, getYear, subQuarters } from "date-fns";
-import { Calendar as CalendarIcon, Loader2, PlusCircle } from "lucide-react";
+import { Calendar as CalendarIcon, Loader2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
@@ -109,17 +109,15 @@ export function GenerateQuarterlyReportDialog({
     <Dialog open={isOpen} onOpenChange={setIsOpen}>
       <DialogTrigger asChild>
         <Button aria-label="Generate a new quarterly report">
-          <PlusCircle className="mr-2 h-4 w-4" />
-          New Quarterly Report
+          New quarterly report
         </Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Generate Quarterly Report</DialogTitle>
           <DialogDescription>
-            Select a date within the quarter you want to report on. You can also
-            include specific budgets. The report will use the current account
-            filter.
+            Pick any date in the quarter. The report uses the accounts chosen at
+            the top of the page.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-5 py-2 sm:py-4">
@@ -164,8 +162,8 @@ export function GenerateQuarterlyReportDialog({
                 .
               </p>
             )}
-            <p className="rounded-lg bg-muted/50 px-3 py-2 text-sm">
-              <span className="font-medium">Account scope:</span>{" "}
+            <p className="text-sm">
+              <span className="font-medium">Accounts:</span>{" "}
               {accountScope || "Selected accounts"}
             </p>
           </div>
@@ -190,11 +188,10 @@ export function GenerateQuarterlyReportDialog({
             </p>
           </div>
           <div className="space-y-2">
-            <Label htmlFor="quarterly-report-notes">Notes (Optional)</Label>
+            <Label htmlFor="quarterly-report-notes">Notes (optional)</Label>
             <Textarea
               id="quarterly-report-notes"
-              placeholder="Add any notes or commentary for this report..."
-              value={notes}
+                            value={notes}
               onChange={(event) => setNotes(event.target.value)}
               rows={3}
             />

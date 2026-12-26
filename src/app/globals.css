@@ -222,3 +222,77 @@
     @apply underline decoration-rule underline-offset-[3px] hover:decoration-current;
   }
 }
+
+/* Paper: the report alone, in ink on white, whatever the screen was showing. */
+@page {
+  margin: 16mm 15mm 18mm;
+
+  @bottom-right {
+    content: "Page " counter(page) " of " counter(pages);
+    font: 8pt sans-serif;
+    color: #5a635d;
+  }
+}
+
+@media print {
+  :root,
+  .dark {
+    --background: 0 0% 100%;
+    --foreground: 150 9.1% 12.9%;
+    --card: 0 0% 100%;
+    --card-foreground: 150 9.1% 12.9%;
+    --muted: 84 17.2% 94.3%;
+    --muted-foreground: 140 4.8% 30%;
+    --border: 68.6 9.3% 80%;
+    --rule: 105 4.8% 60%;
+    --primary: 153.1 38% 25.3%;
+    --positive: 155.5 55.1% 27.1%;
+    --destructive: 8.2 54.5% 39.6%;
+    --chart-1: 156.9 59.5% 30%;
+    --chart-2: 38 76.9% 42.4%;
+    --chart-3: 215 52% 43.3%;
+    --chart-4: 16.8 54% 49.4%;
+  }
+
+  html,
+  html[data-density] {
+    --row-y: 0.2rem;
+    --table-text: 0.8125rem;
+    color-scheme: light;
+    font-size: 11pt;
+  }
+
+  body {
+    min-height: 0;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  .report-sheet {
+    max-width: none;
+    border: 0;
+    padding: 0;
+  }
+
+  .report-section {
+    padding-top: 1.5rem;
+  }
+
+  .report-section-heading,
+  .report-sheet h4 {
+    break-after: avoid;
+  }
+
+  .report-sheet tr,
+  .report-chart {
+    break-inside: avoid;
+  }
+
+  .report-sheet thead {
+    display: table-header-group;
+  }
+
+  .text-link {
+    text-decoration: none;
+  }
+}
