@@ -211,6 +211,8 @@ export interface PlaidItem {
   availableAccounts?: PlaidAvailableAccount[];
   mappedAccountCount?: number;
   historyScope?: string;
+  /** First day to import, by Plaid account ID. No entry means all the bank sends. */
+  importStartDates?: Record<string, string>;
   products: string[];
   createdAt: string;
   updatedAt: string;

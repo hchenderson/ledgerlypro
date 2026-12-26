@@ -399,6 +399,107 @@ describe("trusted reconciliation API paths", () => {
     }
   });
 
+  it("imports from the chosen day and holds back entries already in the books", async () => {
+    vi.stubEnv("PLAID_ENV", "sandbox");
+    vi.stubEnv("PLAID_CLIENT_ID", "synthetic");
+    vi.stubEnv("PLAID_SECRET", "synthetic");
+    vi.stubEnv("PLAID_TOKEN_ENCRYPTION_KEY", Buffer.alloc(32, 7).toString("base64"));
+    const { encryptPlaidAccessToken } = await import("@/lib/plaid-crypto");
+    const { stablePlaidTransactionDocumentId } = await import("@/lib/plaid-mapping");
+    const { syncPlaidItem, removePlaidItemData } = await import("@/lib/plaid-sync");
+    const { POST: mapPost } = await import("@/app/api/plaid/accounts/map/route");
+    const { POST: answerPost } = await import("@/app/api/plaid/duplicates/route");
+    const user = adminDb.collection("users").doc(UID);
+    const mine = (id: string, amountMinor: number, overrides = {}) =>
+      user.collection("transactions").doc(id).set(transaction(id, "expense", amountMinor, { source: "actual", provider: null, providerTransactionId: null, ...overrides }));
+    await Promise.all([
+      user.collection("plaidItems").doc("item").set({ status: "healthy", syncCursor: "too-early", availableAccounts: [{ plaidAccountId: "bank-checking", name: "Checking", type: "depository", subtype: "checking" }] }),
+      user.collection("plaidItems").doc("old-item").set({ status: "disconnected" }),
+      adminDb.collection("plaidSecrets").doc(UID).collection("items").doc("item").set({ encryptedAccessToken: encryptPlaidAccessToken("access-sandbox-synthetic"), environment: "sandbox" }),
+      user.collection("accounts").doc("checking").set({ id: "checking", name: "Checking", type: "checking", classification: "asset", openingBalance: 100, plaidItemId: "old-item", plaidAccountId: "old-bank-checking" }),
+      user.collection("settings").doc("main").set({ primaryAccountId: "checking" }),
+      mine("rent", 10000), mine("lunch", 1200), mine("tip", 5000), mine("coffee", 400),
+    ]);
+    const bankEntry = (transaction_id: string, amount: number, overrides = {}) => ({
+      transaction_id, account_id: "bank-checking", amount, date: "2026-11-11", name: `BANK ${transaction_id}`, pending: false, iso_currency_code: "USD", ...overrides,
+    });
+    const cursors: unknown[] = [];
+    const sync = async (updates: { added?: unknown[]; modified?: unknown[]; removed?: unknown[] }) => {
+      const realFetch = globalThis.fetch;
+      globalThis.fetch = (async (url: string, init?: RequestInit) => {
+        if (!String(url).includes("transactions/sync")) return Response.json({ accounts: [], item: {} });
+        cursors.push(JSON.parse(String(init?.body)).cursor);
+        return Response.json({ added: [], modified: [], removed: [], ...updates, next_cursor: "next", has_more: false });
+      }) as typeof fetch;
+      try { return await syncPlaidItem({ uid: UID, plaidItemId: "item", reason: "manual" }); } finally { globalThis.fetch = realFetch; }
+    };
+    const idOf = (id: string) => stablePlaidTransactionDocumentId("item", id);
+    const read = async (id: string) => (await user.collection("transactions").doc(idOf(id)).get()).data();
+    const hold = async (id: string) => (await user.collection("categorizationAudit").doc(`duplicate-${idOf(id)}`).get()).data();
+    const expenses = async () => (await user.collection("financialSummaries").doc("year-2026").get()).data()?.expenses;
+    const map = (startDate?: string) => mapPost(request("http://localhost/api/plaid/accounts/map", {
+      plaidItemId: "item", mappings: [{ plaidAccountId: "bank-checking", action: "existing", accountId: "checking", startDate }],
+    }));
+    const answer = (ids: string[], choice: string) => answerPost(request("http://localhost/api/plaid/duplicates", { transactionIds: ids.map(idOf), answer: choice }));
+    try {
+      // A sync before the accounts are chosen reads nothing, so no history is lost.
+      await sync({ added: [bankEntry("early", 1)] });
+      expect(cursors).toEqual([]);
+      expect((await map()).status).toBe(500);
+      expect((await map("2026-11-10")).status).toBe(200);
+
+      const first = await sync({ added: [
+        bankEntry("old", 77, { date: "2026-11-09" }), bankEntry("first-day", 5, { date: "2026-11-10" }),
+        bankEntry("rent", 100), bankEntry("rent-again", 100), bankEntry("deposit", -100),
+        bankEntry("lunch", 12), bankEntry("tip", 50, { pending: true }), bankEntry("coffee", 4, { date: "2026-11-14" }),
+      ] });
+      expect(cursors).toEqual([undefined]);
+      expect(first.possibleDuplicates).toBe(3);
+      expect(await read("old")).toBeUndefined();
+      expect(await read("first-day")).toMatchObject({ amountMinor: 500 });
+      expect(await read("rent")).toBeUndefined();
+      expect(await hold("rent")).toMatchObject({ status: "waiting", matchedTransactionId: "rent" });
+      // One entry in the books answers for one bank entry, in one direction, a few days apart.
+      for (const id of ["rent-again", "deposit", "coffee"]) expect(await read(id)).toBeDefined();
+      expect(await expenses()).toBe(100 + 12 + 50 + 4 + 5 + 100 + 4);
+
+      expect((await answer(["rent", "missing"], "same")).status).toBe(200);
+      expect((await answer(["lunch"], "separate")).status).toBe(200);
+      expect(await (await answer(["lunch", "rent"], "separate")).json()).toEqual({ resolved: 0 });
+      expect((await answer([], "same")).status).toBe(400);
+      expect(await read("rent")).toBeUndefined();
+      expect(await read("lunch")).toMatchObject({ amountMinor: 1200, provider: "plaid", categorizationStatus: "needs-categorization" });
+      expect(await expenses()).toBe(275 + 12);
+
+      // Answers hold when the bank resends. A pending entry carries its answer to the posted one.
+      await answer(["tip"], "same");
+      const again = await sync({
+        added: [bankEntry("tip-posted", 50, { pending_transaction_id: "tip" })],
+        modified: [bankEntry("rent", 100, { merchant_name: "Landlord" }), bankEntry("lunch", 12, { merchant_name: "Cafe" })],
+        removed: [{ transaction_id: "tip" }],
+      });
+      expect(again.possibleDuplicates).toBe(0);
+      expect(await hold("rent")).toMatchObject({ status: "same" });
+      expect(await read("lunch")).toMatchObject({ description: "Cafe" });
+      expect(await hold("tip")).toBeUndefined();
+      expect(await hold("tip-posted")).toMatchObject({ status: "same", matchedTransactionId: "tip" });
+      expect(await read("tip-posted")).toBeUndefined();
+
+      // A new amount asks again instead of counting it twice.
+      expect((await sync({ modified: [bankEntry("tip-posted", 58)] })).possibleDuplicates).toBe(1);
+      expect(await hold("tip-posted")).toMatchObject({ status: "waiting", transaction: { amountMinor: 5800 } });
+      expect(await read("tip-posted")).toBeUndefined();
+      await sync({ removed: [{ transaction_id: "tip-posted" }] });
+      expect(await hold("tip-posted")).toBeUndefined();
+
+      await removePlaidItemData({ uid: UID, plaidItemId: "item" });
+      expect(await hold("rent")).toBeUndefined();
+      expect((await user.collection("transactions").get()).docs.map((document) => document.id).sort()).toEqual(["coffee", "lunch", "rent", "tip"]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("rebuilds operational financial summaries from the server-owned ledger path", async () => {
     const user = adminDb.collection("users").doc(UID);
     await Promise.all([

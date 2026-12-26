@@ -850,3 +850,65 @@ test("Claude's suggestions appear for review and can be used", async ({ page }, 
     await deleteApp(app);
   }
 });
+
+test("a bank is linked from a start date, and possible duplicates wait for an answer", async ({ page }, testInfo) => {
+  const app = initializeApp({ projectId: "ledgerly-release-demo" }, `duplicates-${testInfo.project.name}-${Date.now()}`);
+  const owner = getFirestore(app).collection("users").doc("release-owner");
+  const mine = {
+    id: "dup-mine", description: "Cleaning crew", date: "2026-11-08", ledgerDate: "2026-11-08", amount: 87.65, amountMinor: 8765, currency: "USD",
+    type: "expense", category: "Operations > Fees", categoryId: "fees", accountId: "checking", source: "actual",
+  };
+  const hold = (id: string, description: string) => ({
+    type: "bank-duplicate", status: "waiting", transactionId: id, matchedTransactionId: "dup-mine", plaidItemId: "synthetic-item", createdAt: "2026-11-10", updatedAt: "2026-11-10",
+    transaction: { ...mine, id, description, date: "2026-11-09T12:00:00.000Z", ledgerDate: "2026-11-09", category: "Uncategorized", source: "plaid", provider: "plaid", providerItemId: "synthetic-item", providerTransactionId: id, postingStatus: "posted", categorizationStatus: "needs-categorization", categorizationSource: "uncategorized" },
+  });
+  const holds = [hold("dup-same", "SPARKLE CLEANING"), hold("dup-separate", "SPARKLE EXTRA")];
+  const mapped: Array<{ mappings: Array<Record<string, string>> }> = [];
+  try {
+    await Promise.all([
+      owner.collection("transactions").doc(mine.id).set(mine),
+      ...holds.map((item) => owner.collection("categorizationAudit").doc(`duplicate-${item.transactionId}`).set(item)),
+    ]);
+    await signIn(page);
+    await page.goto("/transactions/review");
+    const section = page.getByRole("region", { name: "Possibly already in your books" });
+    await expect(section.getByText("In your books: Cleaning crew, Nov 8, 2026")).toHaveCount(2);
+    await section.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath("possible-duplicates.png") });
+    await section.getByRole("button", { name: "SPARKLE CLEANING is the same entry" }).click();
+    await expect(section.getByText("SPARKLE CLEANING")).toHaveCount(0);
+    await section.getByRole("button", { name: "Add SPARKLE EXTRA as a separate entry" }).click();
+    await expect(section).toHaveCount(0);
+    expect((await owner.collection("transactions").doc("dup-same").get()).exists).toBe(false);
+    expect((await owner.collection("transactions").doc("dup-separate").get()).data()).toMatchObject({ amountMinor: 8765, provider: "plaid" });
+
+    // Plaid's own window is replaced here, so nothing leaves this computer.
+    await page.addInitScript(() => {
+      window.Plaid = { create: ({ onSuccess }) => ({ open: () => onSuccess("public-synthetic", {}), destroy: () => undefined }) };
+    });
+    await page.route("**/api/plaid/config", (route) => route.fulfill({ json: { configured: true, environment: "sandbox", realTimeBalanceEnabled: false } }));
+    await page.route("**/api/plaid/link-token", (route) => route.fulfill({ json: { linkToken: "synthetic" } }));
+    await page.route("**/api/plaid/exchange", (route) => route.fulfill({ json: { item: { plaidItemId: "synthetic-item", availableAccounts: [{ plaidAccountId: "bank-1", name: "Everyday Checking", type: "depository", subtype: "checking", mask: "0000" }] } } }));
+    await page.route("**/api/plaid/accounts/map", (route) => { mapped.push(route.request().postDataJSON()); return route.fulfill({ json: {} }); });
+    await page.route("**/api/plaid/sync", (route) => route.fulfill({ json: { possibleDuplicates: 2 } }));
+    await page.goto("/accounts");
+    await page.getByRole("button", { name: "Connect bank" }).first().click();
+    const dialog = page.getByRole("dialog", { name: "Choose where each bank account belongs" });
+    await expect(dialog.getByLabel("Import from")).toHaveValue("");
+    await dialog.getByLabel("Where Everyday Checking belongs").selectOption("existing:checking");
+    await expect(dialog.getByLabel("Import from")).toHaveValue(/^2026-\d\d-\d\d$/);
+    await dialog.getByLabel("Import from").fill("");
+    await expect(dialog.getByRole("button", { name: "Import 1 account" })).toBeDisabled();
+    await dialog.getByLabel("Import from").fill("2026-11-05");
+    await page.screenshot({ path: testInfo.outputPath("start-date.png") });
+    await dialog.getByRole("button", { name: "Import 1 account" }).click();
+    await expect(page.getByText("2 bank entries look like ones you already have.").first()).toBeVisible();
+    expect(mapped[0].mappings).toEqual([{ plaidAccountId: "bank-1", action: "existing", accountId: "checking", startDate: "2026-11-05" }]);
+  } finally {
+    await Promise.all([
+      ...[mine.id, "dup-same", "dup-separate"].map((id) => owner.collection("transactions").doc(id).delete()),
+      ...holds.map((item) => owner.collection("categorizationAudit").doc(`duplicate-${item.transactionId}`).delete()),
+    ]);
+    await deleteApp(app);
+  }
+});

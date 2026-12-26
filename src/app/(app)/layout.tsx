@@ -44,6 +44,7 @@ import { EnvelopesProvider } from "@/hooks/use-envelopes";
 import { calendarDateToLedgerDate } from "@/lib/ledger-date";
 import { ComparisonStatus } from "@/components/comparison-status";
 import { DisplayMenu } from "@/components/display-menu";
+import { useBankDuplicates } from "@/hooks/use-bank-duplicates";
 import { isTransactionReviewable } from "@/lib/categorization";
 import { LEDGERLY_LAYOUT_DENSITY } from "@/lib/ui-layout";
 
@@ -111,11 +112,12 @@ function MainAppShell({ children }: { children: React.ReactNode }) {
     const { addTransaction, addTransfer, importTransactions } = useTransactionData();
     const { activeAccounts } = useAccounts();
     const { user, activeYear, uiLayout } = useAuth();
-    // The same query and test as the review page, so the two numbers agree.
+    // Everything waiting on the review page: entries without a category, and possible duplicates.
     const { transactions: allTransactions } = useAllTransactions({ respectAccountFilter: false });
+    const { duplicates } = useBankDuplicates();
     const needsCategory = useMemo(
-        () => allTransactions.filter(isTransactionReviewable).length,
-        [allTransactions],
+        () => allTransactions.filter(isTransactionReviewable).length + duplicates.length,
+        [allTransactions, duplicates],
     );
     const { toast } = useToast();
     const [isImportSheetOpen, setIsImportSheetOpen] = useState(false);

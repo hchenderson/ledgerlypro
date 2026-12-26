@@ -7,6 +7,7 @@ import { format } from "date-fns";
 
 import { CategorySelector } from "@/components/category-selector";
 import { PageHeader } from "@/components/page-header";
+import { BankDuplicates } from "@/components/review/bank-duplicates";
 import { RuleDialog } from "@/components/review/rule-dialog";
 import {
   AlertDialog,
@@ -197,6 +198,8 @@ export default function ReviewTransactionsPage() {
           </>
         )}
       </div>
+
+      <BankDuplicates transactions={transactions} />
 
       <section aria-labelledby="rules-heading">
         <div className="mb-2 flex items-center justify-between gap-4">

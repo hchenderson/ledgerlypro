@@ -17,6 +17,7 @@ import {
   type PlaidEnvironment,
 } from "@/lib/plaid-client";
 import { decryptPlaidAccessToken } from "@/lib/plaid-crypto";
+import { bankDuplicateId, findBankDuplicate, type BankDuplicate } from "@/lib/bank-duplicates";
 import { claudeDecisionId } from "@/lib/claude-categorization";
 import { withoutUndefined } from "@/lib/firestore-values";
 import {
@@ -291,7 +292,7 @@ export async function removePlaidItemData({
 }) {
   if (!adminDb) throw new Error("Firebase Admin SDK is not initialized.");
   const user = userRef(uid);
-  const [transactionsSnapshot, accountsSnapshot, balanceSnapshot] =
+  const [transactionsSnapshot, accountsSnapshot, balanceSnapshot, duplicatesSnapshot] =
     await Promise.all([
       user
         .collection("transactions")
@@ -300,6 +301,10 @@ export async function removePlaidItemData({
       user.collection("accounts").where("plaidItemId", "==", plaidItemId).get(),
       user
         .collection("balanceSnapshots")
+        .where("plaidItemId", "==", plaidItemId)
+        .get(),
+      user
+        .collection("categorizationAudit")
         .where("plaidItemId", "==", plaidItemId)
         .get(),
     ]);
@@ -333,6 +338,7 @@ export async function removePlaidItemData({
       ];
     }),
     ...balanceSnapshot.docs.map((document) => document.ref),
+    ...duplicatesSnapshot.docs.map((document) => document.ref),
   ];
   for (let index = 0; index < references.length; index += 450) {
     const batch = adminDb.batch();
@@ -448,7 +454,7 @@ export async function refreshPlaidBalances({
   return { updated, recordedAt, realtime };
 }
 
-async function estimateOpeningBalances(uid: string, plaidItemId: string) {
+export async function estimateOpeningBalances(uid: string, plaidItemId: string) {
   if (!adminDb) throw new Error("Firebase Admin SDK is not initialized.");
   const accountsSnapshot = await userRef(uid)
     .collection("accounts")
@@ -550,10 +556,12 @@ export async function syncPlaidItem({
         .filter((account) => account.plaidAccountId)
         .map((account) => [account.plaidAccountId!, account.id]),
     );
-    const updates = await fetchPlaidSyncUpdates(
-      accessToken,
-      typeof item.syncCursor === "string" ? item.syncCursor : undefined,
-    );
+    const savedCursor = typeof item.syncCursor === "string" ? item.syncCursor : undefined;
+    // Plaid can announce new entries before the owner has said where the accounts belong.
+    // Reading them then would move the cursor past history nobody has stored.
+    const updates = accountByProviderId.size > 0
+      ? await fetchPlaidSyncUpdates(accessToken, savedCursor)
+      : { added: [], modified: [], removed: [], nextCursor: savedCursor ?? null };
     const transactionsRef = userRef(uid).collection("transactions");
     const envelopeEventsRef = userRef(uid).collection("envelopeEvents");
     const primaryAccountId = settingsSnapshot.data()?.primaryAccountId as
@@ -592,6 +600,31 @@ export async function syncPlaidItem({
           { ...snapshot.data(), id: snapshot.id } as Transaction,
         ]),
     );
+    const importStartDates = (item.importStartDates ?? {}) as Record<string, string>;
+    const auditRef = userRef(uid).collection("categorizationAudit");
+    const holdsSnapshot = await auditRef.where("type", "==", "bank-duplicate").get();
+    const holdById = new Map(
+      holdsSnapshot.docs.map((document) => {
+        const hold = document.data() as BankDuplicate;
+        return [hold.transactionId, hold];
+      }),
+    );
+    const claimedMatches = new Set(
+      [...holdById.values()]
+        .filter((hold) => hold.status !== "separate")
+        .map((hold) => hold.matchedTransactionId),
+    );
+    // Only entries near the new ones can repeat them. A week covers the time zone edges too.
+    const newDates = providerUpdates.map((transaction) => transaction.date).sort();
+    const shiftDay = (date: string, days: number) =>
+      new Date(Date.parse(`${date}T00:00:00.000Z`) + days * 86_400_000).toISOString().slice(0, 10);
+    const ledgerNearby = newDates.length > 0
+      ? (await transactionsRef
+          .where("date", ">=", shiftDay(newDates[0], -7))
+          .where("date", "<=", shiftDay(newDates.at(-1)!, 7))
+          .get()).docs.map((document) => ({ ...document.data(), id: document.id }) as Transaction)
+      : [];
+    const heldForReview = new Set<string>();
     const operations: Array<(batch: FirebaseFirestore.WriteBatch) => void> = [];
     const linkedRecurringUpdates: Transaction[] = [];
     const refundOriginalsNeedingReview = new Set<string>();
@@ -619,6 +652,44 @@ export async function syncPlaidItem({
         now: syncedAt,
       });
       const existingProviderRecord = existingById.get(documentId);
+      const startDate = importStartDates[providerTransaction.account_id];
+      const hold = holdById.get(documentId) ?? (pendingId ? holdById.get(pendingId) : undefined);
+      const alreadyImported = Boolean(existingProviderRecord || (pendingId && existingById.has(pendingId)));
+      if (!alreadyImported) {
+        if (startDate && providerTransaction.date < startDate && !hold) continue;
+        if (hold?.status !== "separate") {
+          const changed = Boolean(hold) && hold!.transaction.sourceAmountMinor !== next.sourceAmountMinor;
+          // An answer the owner gave stands until the bank changes the amount. Then they are asked again.
+          let matchedTransactionId = hold && (!changed || hold.status === "same") ? hold.matchedTransactionId : undefined;
+          if (!matchedTransactionId) {
+            if (hold) claimedMatches.delete(hold.matchedTransactionId);
+            matchedTransactionId = findBankDuplicate(next, ledgerNearby, claimedMatches, primaryAccountId)?.id;
+          }
+          if (hold && hold.transactionId !== documentId) {
+            operations.push((batch) => batch.delete(auditRef.doc(bankDuplicateId(hold.transactionId))));
+          }
+          if (matchedTransactionId) {
+            claimedMatches.add(matchedTransactionId);
+            const held: BankDuplicate = {
+              id: bankDuplicateId(documentId),
+              type: "bank-duplicate",
+              status: hold && !changed ? hold.status : "waiting",
+              transactionId: documentId,
+              matchedTransactionId,
+              plaidItemId,
+              transaction: withoutUndefined(next),
+              createdAt: hold?.createdAt ?? syncedAt,
+              updatedAt: syncedAt,
+            };
+            if (held.status === "waiting") heldForReview.add(documentId);
+            operations.push((batch) => batch.set(auditRef.doc(held.id), held));
+            continue;
+          }
+          if (hold?.transactionId === documentId) {
+            operations.push((batch) => batch.delete(auditRef.doc(bankDuplicateId(documentId))));
+          }
+        }
+      }
       if (
         existingProviderRecord &&
         ((existingProviderRecord.sourceAmountMinor ?? Math.round(existingProviderRecord.amount * 100)) !== next.sourceAmountMinor ||
@@ -673,6 +744,9 @@ export async function syncPlaidItem({
         removed.transaction_id,
       );
       const existing = existingById.get(documentId);
+      if (holdById.has(documentId)) {
+        operations.push((batch) => batch.delete(auditRef.doc(bankDuplicateId(documentId))));
+      }
       if (!existing) continue;
       if (existing.refundOfTransactionId) refundCreditsNeedingReview.add(documentId);
       else refundOriginalsNeedingReview.add(documentId);
@@ -771,6 +845,7 @@ export async function syncPlaidItem({
       added: updates.added.length,
       modified: updates.modified.length,
       removed: updates.removed.length,
+      possibleDuplicates: heldForReview.size,
       affectedYears: [...affectedYears],
       completedAt: syncedAt,
     };

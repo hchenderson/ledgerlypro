@@ -109,6 +109,16 @@ connections that have not synced recently.
 9. Confirm Accounts shows cached institution balances and a balance timestamp.
 10. Test Link update mode and both disconnect options with test-only data.
 
+### Start date and possible duplicates
+
+- Linking a bank account to one already kept in Ledgerly needs a first day to import. The
+  window suggests the day of the newest entry. Earlier bank entries are not imported, and
+  cannot be fetched later without disconnecting and connecting again.
+- A new bank entry with the same account, amount and direction as an entry already in the
+  books, within three days, is held on Needs a category. It counts nowhere until the owner
+  chooses Add it. Held entries are in `categorizationAudit/duplicate-{transactionId}`.
+- Test in Sandbox with a separate Ledgerly login, never with real books.
+
 ## 8. Claude categorizing (off by default)
 
 After each sync, posted entries that no rule matched can be sent to Claude. When it is sure,
