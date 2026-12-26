@@ -1,231 +1,184 @@
-
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { useAuth } from "@/hooks/use-auth";
-import { useForwardForecast } from "@/hooks/use-forward-forecast";
-import { authenticatedFetch } from "@/lib/authenticated-fetch";
-import { Rocket, Sparkles, AlertTriangle, Loader2, ArrowRight } from "lucide-react";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { FeatureGate } from "@/components/feature-gate";
-import { Textarea } from "@/components/ui/textarea";
-import { Label } from "@/components/ui/label";
 import Link from "next/link";
+import { useMemo, useState } from "react";
+import dynamic from "next/dynamic";
+import { format, parseISO } from "date-fns";
 
-function ProjectionsPageContent() {
-  const [loading, setLoading] = useState(false);
-  const [projection, setProjection] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [userPrompt, setUserPrompt] = useState("");
-  const resultRef = useRef<HTMLDivElement>(null);
-  const forecast = useForwardForecast(90);
-  const userDataLoading = forecast.loading;
-  const { user } = useAuth();
-  const financialTransactions = forecast.historicalActuals;
-  const hasTransactions =
-    financialTransactions.length > 0 ||
-    forecast.recurringFuture.length > 0;
+import { RecurringCommitmentsList } from "@/components/dashboard/recurring-commitments-list";
+import { FeatureGate } from "@/components/feature-gate";
+import { AskForecast } from "@/components/forecast/ask-forecast";
+import { PageHeader } from "@/components/page-header";
+import { Segmented } from "@/components/ui/segmented";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useAccounts } from "@/hooks/use-accounts";
+import { useForwardForecast } from "@/hooks/use-forward-forecast";
+import { formatWholeMoney } from "@/lib/format-money";
+import { cn } from "@/lib/utils";
 
-  useEffect(() => {
-    if (!loading && (projection || error)) {
-      resultRef.current?.focus({ preventScroll: true });
-      resultRef.current?.scrollIntoView({
-        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
-        block: "start",
-      });
+const ForecastBalanceChart = dynamic(
+  () => import("@/components/forecast/forecast-balance-chart").then((module) => module.ForecastBalanceChart),
+  { ssr: false, loading: () => <Skeleton className="h-64 w-full" /> },
+);
+
+const HORIZONS = [["30", "30 days"], ["60", "60 days"], ["90", "90 days"]] as const;
+
+function ForecastPageContent() {
+  const [horizon, setHorizon] = useState<(typeof HORIZONS)[number][0]>("90");
+  const forecast = useForwardForecast(Number(horizon));
+  const { allAccountsSelected, selectedAccountIds, getAccountName } = useAccounts();
+  const { contract, components, diagnostics, openingBalance, projectedEndingBalance, series, totals } = forecast;
+  const empty = !forecast.loading && forecast.historicalActuals.length === 0 && forecast.recurringFuture.length === 0;
+
+  const points = useMemo(() => series.map((point) => ({
+    date: point.date,
+    balance: openingBalance + point.cumulativeNet,
+    range: [
+      openingBalance + Math.min(point.cumulativeNet_p25, point.cumulativeNet_p75, point.cumulativeNet),
+      openingBalance + Math.max(point.cumulativeNet_p25, point.cumulativeNet_p75, point.cumulativeNet),
+    ] as [number, number],
+  })), [openingBalance, series]);
+  const lowest = points.reduce<(typeof points)[number] | null>((low, point) => (!low || point.balance < low.balance ? point : low), null);
+  const end = points.at(-1);
+
+  const months = useMemo(() => {
+    const byMonth = new Map<string, { label: string; income: number; expenses: number; balance: number }>();
+    for (const point of series) {
+      const date = parseISO(point.date);
+      const key = format(date, "yyyy-MM");
+      const row = byMonth.get(key) ?? { label: format(date, "MMMM yyyy"), income: 0, expenses: 0, balance: 0 };
+      row.income += point.income;
+      row.expenses += point.expense;
+      row.balance = openingBalance + point.cumulativeNet;
+      byMonth.set(key, row);
     }
-  }, [loading, projection, error]);
+    return [...byMonth.values()];
+  }, [openingBalance, series]);
 
-  const handleGenerateProjection = async () => {
-    setLoading(true);
-    setError(null);
-    setProjection(null);
-
-    if (financialTransactions.length === 0) {
-        setError("You need at least one transaction to generate a projection.");
-        setLoading(false);
-        return;
-    }
-
-    try {
-      if (!user) throw new Error("You must be signed in.");
-      const input = {
-        historicalData: JSON.stringify(financialTransactions),
-        deterministicForecast: JSON.stringify({
-          period: {
-            start: forecast.contract.start.toISOString(),
-            endInclusive: forecast.contract.endInclusive.toISOString(),
-            horizonDays: forecast.contract.horizonDays,
-            reportingTimeZone: forecast.contract.reportingTimeZone,
-          },
-          accountScope: forecast.accountScope,
-          totals: forecast.totals,
-          openingBalance: forecast.openingBalance,
-          projectedEndingBalance: forecast.projectedEndingBalance,
-          components: forecast.components,
-          diagnostics: forecast.diagnostics,
-        }),
-        userPrompt: userPrompt || undefined,
-      };
-      const response = await authenticatedFetch(user, '/api/ai/projections', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(input),
-      });
-      const result = (await response.json()) as { projection?: string; error?: string };
-      if (!response.ok || !result.projection) {
-        throw new Error(result.error ?? 'Projection request failed');
-      }
-      setProjection(result.projection);
-    } catch (e) {
-      setError("Failed to generate projection. Please try again.");
-      console.error(e);
-    } finally {
-      setLoading(false);
-    }
+  const estimated = {
+    income: components.merchantEstimated.income + components.categoryEstimated.income + components.residualEstimated.income,
+    expenses: components.merchantEstimated.expenses + components.categoryEstimated.expenses + components.residualEstimated.expenses,
   };
+  const statement: Array<[string, number, boolean?]> = [
+    [`Balance on ${format(contract.start, "MMM d")}`, openingBalance, true],
+    ["Scheduled income", components.scheduled.income],
+    ["Estimated income", estimated.income],
+    ["Scheduled spending", -components.scheduled.expenses],
+    ["Estimated spending", -estimated.expenses],
+    [`Projected balance on ${format(contract.endInclusive, "MMM d")}`, projectedEndingBalance, true],
+  ];
 
   return (
-    <div className="mx-auto min-w-0 max-w-4xl space-y-5 pb-6 sm:space-y-6">
-      <div className="text-center">
-        <Rocket className="mx-auto h-10 w-10 text-primary sm:h-12 sm:w-12" />
-        <h1 className="mt-3 font-headline text-2xl font-bold tracking-tight min-[375px]:text-3xl sm:mt-4 sm:text-4xl">
-          AI Financial Analysis
-        </h1>
-        <p className="mx-auto mt-3 max-w-2xl text-base text-muted-foreground sm:mt-4 sm:text-lg">
-          Ask AI to explain Ledgerly&apos;s calculated forecast or analyze the included transaction history.
-        </p>
-      </div>
-      
-       <Alert>
-          <AlertTriangle className="h-4 w-4" />
-          <AlertTitle>Verify AI Output</AlertTitle>
-          <AlertDescription>
-            AI can make mistakes. Please review the generated analysis carefully and verify its accuracy against your own records.
-          </AlertDescription>
-        </Alert>
+    <div className="space-y-6">
+      <PageHeader
+        title="Forecast"
+        meta={
+          <>
+            <span>{format(contract.start, "MMM d, yyyy")} to {format(contract.endInclusive, "MMM d, yyyy")}</span>
+            <span>{allAccountsSelected ? "All accounts" : selectedAccountIds.map(getAccountName).join(", ")}</span>
+          </>
+        }
+        actions={<Segmented label="How far ahead" value={horizon} options={HORIZONS} onChange={setHorizon} />}
+      />
 
-      <Card className="min-w-0 overflow-hidden">
-        <CardHeader className="p-4 sm:p-6">
-          <CardTitle>Generate Your Analysis</CardTitle>
-          <CardDescription>Ledgerly calculates the totals first; AI explains them and can answer follow-up questions.</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4 px-4 pb-4 sm:px-6 sm:pb-6">
-            <div className="space-y-2">
-                <Label htmlFor="user-prompt">Your Question (Optional)</Label>
-                <Textarea
-                    id="user-prompt"
-                    placeholder="e.g., 'What are my top 3 spending categories this month?' or 'How does my income compare to last month?'"
-                    value={userPrompt}
-                    onChange={(e) => setUserPrompt(e.target.value)}
-                    rows={3}
-                    className="min-h-28 resize-y"
-                />
-            </div>
-          {!userDataLoading && !hasTransactions && (
-            <div className="rounded-lg border border-dashed bg-muted/30 p-4 text-sm">
-              <p className="font-medium">Add a transaction before generating an analysis.</p>
-              <p className="mt-1 text-muted-foreground">
-                Ledgerly needs some financial history to create a useful projection.
-              </p>
-              <Button asChild variant="outline" className="mt-4 h-11 w-full sm:w-auto">
-                <Link href="/transactions">
-                  Go to transactions
-                  <ArrowRight className="h-4 w-4" />
-                </Link>
-              </Button>
-            </div>
-          )}
-          <Button
-            onClick={handleGenerateProjection}
-            disabled={loading || userDataLoading || !hasTransactions}
-            size="lg"
-            className="h-12 w-full"
-          >
-            {loading || userDataLoading ? (
-              <>
-                <Loader2 className="h-5 w-5 animate-spin" />
-                {loading ? "Analyzing Data..." : "Loading Transaction History..."}
-              </>
-            ) : (
-              <>
-                <Sparkles className="mr-2 h-4 w-4" />
-                Generate Analysis
-              </>
-            )}
-          </Button>
-        </CardContent>
-      </Card>
-      
-      {loading && (
-        <Card aria-live="polite" aria-busy="true">
-          <CardHeader className="p-4 sm:p-6">
-            <CardTitle>Generating...</CardTitle>
-            <CardDescription>
-              Reviewing your transaction history. This may take a moment.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4 px-4 pb-4 sm:px-6 sm:pb-6">
-            <Skeleton className="h-4 w-full" />
-            <Skeleton className="h-4 w-full" />
-            <Skeleton className="h-4 w-3/4" />
-          </CardContent>
-        </Card>
-      )}
+      {forecast.error ? <p role="alert" className="border-l-2 border-destructive pl-3 text-destructive">Some of your books could not load, so this forecast may be incomplete. {forecast.error.message}</p> : null}
+      {diagnostics.recurringOverlapNeedsReview ? (
+        <p className="border-l-2 border-warning pl-3">A transaction linked to a recurring item changed or was removed, so that item is expected again. <Link href="/recurring" className="text-link">Review matches</Link></p>
+      ) : null}
+      {!forecast.loading && !empty && lowest && lowest.balance < 0 ? (
+        <p className="border-l-2 border-destructive pl-3">The balance is projected to fall below zero, reaching {formatWholeMoney(lowest.balance)} on {format(parseISO(lowest.date), "MMMM d")}.</p>
+      ) : null}
 
-      {error && (
-        <div ref={resultRef} tabIndex={-1} className="scroll-mt-24 outline-none">
-          <Alert variant="destructive">
-            <AlertTitle>Analysis unavailable</AlertTitle>
-            <AlertDescription className="space-y-3">
-              <p>{error}</p>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={handleGenerateProjection}
-                disabled={loading || !hasTransactions}
-                className="h-11 w-full border-destructive/40 sm:w-auto"
-              >
-                Try again
-              </Button>
-            </AlertDescription>
-          </Alert>
-        </div>
-      )}
+      {forecast.loading ? <Skeleton className="h-96" /> : empty ? (
+        <p className="border-y border-rule py-8 text-muted-foreground">A forecast needs some history. <Link href="/transactions" className="text-link text-foreground">Add transactions</Link> or <Link href="/recurring" className="text-link text-foreground">set up recurring items</Link>.</p>
+      ) : (
+        <>
+          <div className="grid gap-x-10 gap-y-6 lg:grid-cols-[22rem_minmax(0,1fr)]">
+            <section aria-label="Forecast summary">
+              <table className="w-full text-[length:var(--table-text)]">
+                <tbody>
+                  {statement.map(([label, value, strong], index) => (
+                    <tr key={label} className={cn("border-b", index === statement.length - 1 && "border-t border-b-0 border-t-foreground", strong && "font-semibold")}>
+                      <th scope="row" className={cn("py-[var(--row-y)] text-left", strong ? "font-semibold" : "font-normal")}>{label}</th>
+                      <td className="py-[var(--row-y)] text-right tabular-nums">{formatWholeMoney(value)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {end ? <p className="mt-3 text-sm">Your past weeks vary enough that {formatWholeMoney(end.range[0])} to {formatWholeMoney(end.range[1])} would not be unusual.</p> : null}
+              {lowest && lowest.balance >= 0 ? <p className="mt-2 text-sm">Lowest point: {formatWholeMoney(lowest.balance)} on {format(parseISO(lowest.date), "MMMM d")}.</p> : null}
+            </section>
+            <section aria-labelledby="forecast-balance" className="min-w-0">
+              <h2 id="forecast-balance" className="mb-3 font-semibold">Projected balance</h2>
+              <ForecastBalanceChart data={points} label={`Projected balance from ${formatWholeMoney(openingBalance)} to ${formatWholeMoney(projectedEndingBalance)} over ${horizon} days`} />
+              <p className="mt-2 text-sm text-muted-foreground">The shaded area shows how much past weeks have varied. It is a guide, not a promise.</p>
+            </section>
+          </div>
 
-      {projection && (
-        <Card
-          ref={resultRef}
-          tabIndex={-1}
-          className="min-w-0 scroll-mt-24 overflow-hidden bg-primary/5 outline-none"
-          aria-live="polite"
-        >
-          <CardHeader className="p-4 sm:p-6">
-             <CardTitle className="flex items-start gap-2">
-              <Sparkles className="mt-0.5 shrink-0 text-primary"/>
-              <span>Your AI-Powered Analysis</span>
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="px-4 pb-4 sm:px-6 sm:pb-6">
-            <div className="prose prose-sm dark:prose-invert max-w-none overflow-x-auto whitespace-pre-wrap break-words rounded-md border bg-background/50 p-3 sm:p-4">
-              {projection}
-            </div>
-          </CardContent>
-        </Card>
+          <div className="grid gap-x-10 gap-y-6 lg:grid-cols-2">
+            <section aria-labelledby="forecast-months">
+              <h2 id="forecast-months" className="mb-2 font-semibold">By month</h2>
+              <table className="w-full text-[length:var(--table-text)]">
+                <thead>
+                  <tr className="border-b border-rule text-sm text-muted-foreground">
+                    <th scope="col" className="py-2 text-left font-medium">Month</th>
+                    <th scope="col" className="py-2 text-right font-medium">Income</th>
+                    <th scope="col" className="py-2 text-right font-medium">Spending</th>
+                    <th scope="col" className="py-2 text-right font-medium">Ends at</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {months.map((month) => (
+                    <tr key={month.label} className="border-b">
+                      <th scope="row" className="py-[var(--row-y)] text-left font-normal">{month.label}</th>
+                      <td className="py-[var(--row-y)] text-right tabular-nums">{formatWholeMoney(month.income)}</td>
+                      <td className="py-[var(--row-y)] text-right tabular-nums">{formatWholeMoney(month.expenses)}</td>
+                      <td className="py-[var(--row-y)] text-right font-medium tabular-nums">{formatWholeMoney(month.balance)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr className="border-t border-foreground font-semibold">
+                    <th scope="row" className="py-[var(--row-y)] text-left">Total</th>
+                    <td className="py-[var(--row-y)] text-right tabular-nums">{formatWholeMoney(totals.income)}</td>
+                    <td className="py-[var(--row-y)] text-right tabular-nums">{formatWholeMoney(totals.expenses)}</td>
+                    <td />
+                  </tr>
+                </tfoot>
+              </table>
+              <p className="mt-2 text-sm text-muted-foreground">The first and last months count only the days inside this forecast.</p>
+            </section>
+            <section aria-labelledby="forecast-scheduled">
+              <div className="mb-2 flex items-baseline justify-between gap-4">
+                <h2 id="forecast-scheduled" className="font-semibold">Scheduled in the next 30 days</h2>
+                <Link href="/recurring" className="text-link shrink-0 text-sm">Edit recurring items</Link>
+              </div>
+              <div className="border-t border-rule"><RecurringCommitmentsList recurringFuture={forecast.recurringFuture} start={contract.start} /></div>
+            </section>
+          </div>
+
+          <details className="max-w-3xl">
+            <summary className="min-h-8 cursor-pointer font-semibold">How this is calculated</summary>
+            <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
+              <li>Scheduled amounts come from your recurring items.</li>
+              <li>Estimated amounts come from the last {contract.lookbackWeeks} weeks of posted transactions, through {format(new Date(contract.historyEndExclusive.getTime() - 1), "MMMM d, yyyy")}.</li>
+              <li>Transfers change account balances. They are never counted as income or spending.</li>
+              {diagnostics.excludedReconciledActualLines > 0 ? <li>{diagnostics.excludedReconciledActualLines} confirmed recurring payment{diagnostics.excludedReconciledActualLines === 1 ? " was" : "s were"} left out of the estimates, so nothing is counted twice.</li> : null}
+              {diagnostics.fallbackUsed ? <li>Some activity does not repeat often enough to predict on its own, so it is estimated as one combined amount.</li> : null}
+            </ul>
+          </details>
+
+          <AskForecast forecast={forecast} />
+        </>
       )}
     </div>
   );
 }
 
-export default function ProjectionsPage() {
-    return (
-        <FeatureGate>
-            <ProjectionsPageContent />
-        </FeatureGate>
-    )
+export default function ForecastPage() {
+  return (
+    <FeatureGate>
+      <ForecastPageContent />
+    </FeatureGate>
+  );
 }

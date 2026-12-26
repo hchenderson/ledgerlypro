@@ -29,8 +29,8 @@ import { chunkArray } from "@/lib/batching";
 import {
   buildCategoryPathLabel,
   findCategoryByPath,
-  type CategoryTreeItem,
 } from "@/lib/category-tree";
+import { planCategoryImport, type CategoryImportPlan, type CategoryImportRow } from "@/lib/category-import";
 import { db } from "@/lib/firebase";
 import type {
   Category,
@@ -66,13 +66,13 @@ export interface CategoriesContextType {
     subCategoryId: string,
     parentPath?: string[],
   ) => Promise<void>;
-  importCategories: (
-    importedData: {
-      name: string;
-      type: "income" | "expense";
-      parent_name: string;
-    }[],
-  ) => Promise<void>;
+  /** Says what a file would add and skip, without saving anything. */
+  planImport: (rows: CategoryImportRow[]) => CategoryImportPlan;
+  importCategories: (plan: CategoryImportPlan) => Promise<void>;
+}
+
+function newSubCategoryId() {
+  return `sub_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`;
 }
 
 const CategoriesContext = createContext<CategoriesContextType | null>(null);
@@ -278,9 +278,7 @@ export function CategoriesProvider({ children }: { children: ReactNode }) {
     ): Promise<SubCategory> => {
       if (!collectionRef) throw new Error("User not authenticated");
       const categoryDocumentRef = doc(collectionRef, parentId);
-      const newId = `sub_${Date.now()}_${Math.random()
-        .toString(36)
-        .slice(2, 11)}`;
+      const newId = newSubCategoryId();
       const newSubCategory: SubCategory = {
         ...subCategory,
         id: newId,
@@ -451,82 +449,34 @@ export function CategoriesProvider({ children }: { children: ReactNode }) {
     [collectionRef],
   );
 
-  const importCategories = useCallback(
-    async (
-      importedData: {
-        name: string;
-        type: "income" | "expense";
-        parent_name: string;
-      }[],
-    ) => {
+  const planImport = useCallback(
+    (rows: CategoryImportRow[]) => {
       if (!collectionRef) throw new Error("User not authenticated");
-      const existingCategories: CategoryTreeItem[] = [
-        ...categories,
+      return planCategoryImport(categories, rows, (kind) =>
+        kind === "category" ? doc(collectionRef).id : newSubCategoryId(),
+      );
+    },
+    [categories, collectionRef],
+  );
+
+  const importCategories = useCallback(
+    async (plan: CategoryImportPlan) => {
+      if (!collectionRef) throw new Error("User not authenticated");
+      const writes = [
+        ...plan.newCategories.map((category) => ({ category, isNew: true })),
+        ...plan.changedCategories.map((category) => ({ category, isNew: false })),
       ];
-
-      const findByName = (
-        name: string,
-        items: CategoryTreeItem[],
-      ): CategoryTreeItem | undefined => {
-        for (const item of items) {
-          if (item.name.toLowerCase() === name.toLowerCase()) {
-            return item;
-          }
-          const nested = item.subCategories
-            ? findByName(name, item.subCategories)
-            : undefined;
-          if (nested) return nested;
-        }
-        return undefined;
-      };
-
-      const rootWrites = importedData
-        .filter(
-          (item) =>
-            !item.parent_name &&
-            !findByName(item.name, existingCategories),
-        )
-        .map((item) => {
-          const newDocumentRef = doc(collectionRef);
-          const category: Category = {
-            id: newDocumentRef.id,
-            name: item.name,
-            type: item.type,
-            icon: "Sparkles",
-            subCategories: [],
-          };
-          existingCategories.push(category);
-          return { newDocumentRef, category };
-        });
-
-      for (const writeChunk of chunkArray(rootWrites, 450)) {
+      for (const chunk of chunkArray(writes, 450)) {
         const batch = writeBatch(db);
-        writeChunk.forEach(({ newDocumentRef, category }) => {
-          batch.set(newDocumentRef, category);
-        });
+        for (const { category, isNew } of chunk) {
+          const reference = doc(collectionRef, category.id);
+          if (isNew) batch.set(reference, category);
+          else batch.set(reference, { subCategories: category.subCategories ?? [] }, { merge: true });
+        }
         await batch.commit();
       }
-
-      for (const item of importedData.filter(
-        (candidate) => candidate.parent_name,
-      )) {
-        if (findByName(item.name, existingCategories)) continue;
-        const parent = findByName(
-          item.parent_name,
-          existingCategories,
-        ) as Category | undefined;
-        if (!parent?.type) continue;
-        const newSubCategory = await addSubCategory(parent.id, {
-          name: item.name,
-          icon: "Sparkles",
-        });
-        parent.subCategories = [
-          ...(parent.subCategories ?? []),
-          newSubCategory,
-        ];
-      }
     },
-    [addSubCategory, categories, collectionRef],
+    [collectionRef],
   );
 
   const value = useMemo<CategoriesContextType>(
@@ -540,6 +490,7 @@ export function CategoriesProvider({ children }: { children: ReactNode }) {
       deleteCategory,
       updateSubCategory,
       deleteSubCategory,
+      planImport,
       importCategories,
     }),
     [
@@ -551,6 +502,7 @@ export function CategoriesProvider({ children }: { children: ReactNode }) {
       error,
       importCategories,
       loading,
+      planImport,
       updateCategory,
       updateSubCategory,
     ],
