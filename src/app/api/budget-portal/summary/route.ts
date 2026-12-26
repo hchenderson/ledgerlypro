@@ -38,7 +38,7 @@ export async function GET(request: Request) {
       viewBasis,
       budgets: results.flatMap(({ grant, summary }) => summary.budgets.map((budget) => ({ ...budget, id: `${grant.id}:${budget.id}` }))),
       unavailableAssignments: results.reduce((total, item) => total + item.summary.unavailableAssignments, 0),
-      notice: results.some((item) => item.summary.notice) ? "Some budget cards overlap by category. Each card is accurate on its own; do not add overlapping cards together." : null,
+      notice: results.some((item) => item.summary.notice) ? "Some of these budgets overlap by category. Each one is right on its own, but do not add them together." : null,
     };
     if (adminDb) {
       await adminDb.collection("budgetPortalViewerMappings").doc(viewer.uid).set({ lastPortalRefreshAt: Timestamp.now() }, { merge: true });

@@ -14,7 +14,7 @@ async function signIn(page: Page) {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     await page.getByLabel("Email").fill(OWNER_EMAIL);
     await page.getByLabel("Password").fill(OWNER_PASSWORD);
-    await page.getByRole("button", { name: "Sign In", exact: true }).click();
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
     try {
       await page.waitForURL(/\/(?:dashboard|welcome)$/, { timeout: 45_000 });
       if (/\/welcome$/.test(page.url())) {
@@ -600,18 +600,20 @@ test("owner grants and revokes read-only PIN budget access", async ({ page, brow
   await page.goto("/settings/budget-access");
   await expect(page.getByRole("heading", { name: "Budget Access" })).toBeVisible();
 
+  await page.getByRole("button", { name: "Invite a leader" }).click();
   await page.getByLabel("Email").fill(OWNER_EMAIL);
-  await page.getByLabel("Display name (optional)").fill("Owner-email leader");
+  await page.getByLabel("Name (optional)").fill("Owner-email leader");
   await page.getByText("Operations", { exact: true }).click();
   await page.getByText("Operations > Supplies", { exact: true }).click();
-  await page.getByRole("button", { name: "Preview permitted summary" }).click();
+  await page.getByRole("button", { name: "Preview what they see" }).click();
   await expect(page.getByRole("dialog", { name: "Leader preview" }).getByText("Operations", { exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Grant access" }).click();
   await expect(page.getByText(/Access saved/)).toBeVisible();
 
+  await page.getByRole("button", { name: "Invite a leader" }).click();
   await page.getByLabel("Email").fill(leaderTwo);
-  await page.getByLabel("Display name (optional)").fill("Second leader");
+  await page.getByLabel("Name (optional)").fill("Second leader");
   await page.getByText("Operations > Supplies", { exact: true }).click();
   await page.getByRole("button", { name: "Grant access" }).click();
   await expect(page.getByText(leaderTwo)).toBeVisible();
@@ -705,9 +707,9 @@ test("owner grants and revokes read-only PIN budget access", async ({ page, brow
   await viewerPage.getByRole("button", { name: "Refresh" }).click();
   await expect(viewerPage.getByText("Operations", { exact: true })).toBeVisible();
 
-  page.once("dialog", (dialog) => dialog.accept());
-  await page.getByText(`${OWNER_EMAIL} · 2 budgets`, { exact: true }).locator("..").locator("..").getByRole("button", { name: "Revoke" }).click();
-  await expect(page.getByText("revoked", { exact: true })).toBeVisible();
+  await page.getByText(`${OWNER_EMAIL} · 2 budgets`, { exact: true }).locator("..").locator("..").getByRole("button", { name: "Revoke…" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Revoke access" }).click();
+  await expect(page.getByText("Revoked", { exact: true })).toBeVisible();
   await viewerPage.getByRole("button", { name: "Refresh" }).click();
   await expect(viewerPage.getByText("Budget access needed", { exact: true })).toBeVisible();
 
