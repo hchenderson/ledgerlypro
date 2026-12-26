@@ -2,30 +2,51 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { onAuthStateChanged, signOut } from "firebase/auth";
-import { AlertCircle, CheckCircle2, Clock3, ChevronLeft, ChevronRight, LogOut, RefreshCw, Target, WifiOff } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
 
+import { AssignedBudgetList } from "@/components/budget-portal/assigned-budget-list";
 import { LedgerlyBrand } from "@/components/icons";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
+import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Progress } from "@/components/ui/progress";
+import { Segmented } from "@/components/ui/segmented";
 import {
   authenticatedBudgetPortalFetch,
   budgetPortalAuth,
   prepareBudgetPortalAuth,
 } from "@/lib/budget-portal-client";
-import type { BudgetPortalSummaryResponse } from "@/lib/budget-portal-types";
+import type { BudgetPortalFreshness, BudgetPortalSummaryResponse } from "@/lib/budget-portal-types";
+import { formatFinancialFreshness } from "@/lib/financial-freshness";
 import { addReportingMonths } from "@/lib/reporting-period";
 
-function currency(minor: number) {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(minor / 100);
+const PRESETS = [
+  ["current-month", "This month"],
+  ["previous-month", "Last month"],
+  ["current-quarter", "This quarter"],
+  ["previous-quarter", "Last quarter"],
+  ["year-to-date", "Year to date"],
+  ["full-year", "Full year"],
+  ["previous-year", "Last year"],
+  ["custom", "Other months"],
+] as const;
+
+const BANK_COVERAGE: Record<BudgetPortalFreshness["bankCoverage"], string> = {
+  current: "all accounts",
+  stale: "not recent",
+  partial: "some accounts did not update",
+  failed: "the last update failed",
+  unknown: "coverage unknown",
+};
+
+const fieldClass =
+  "h-11 min-w-0 rounded-md border border-input bg-card px-3 text-base outline-none focus-visible:ring-2 focus-visible:ring-ring md:h-9 md:text-sm";
+
+function dateTime(value: string) {
+  return new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
 }
 
-function dateTime(value: string | null) {
-  if (!value) return "Unknown";
-  return new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
+function ledgerDate(value: string) {
+  return new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${value}T12:00:00Z`));
 }
 
 export default function BudgetPortalPage() {
@@ -41,11 +62,13 @@ export default function BudgetPortalPage() {
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
   });
   const [endMonth, setEndMonth] = useState(startMonth);
-  const requestInFlight = useRef(false);
+  // Only the newest request may change the page, so a slow answer for one
+  // period cannot replace the period chosen after it.
+  const latestRequest = useRef(0);
 
   const refresh = useCallback(async (manual = false) => {
-    if (requestInFlight.current || !budgetPortalAuth.currentUser) return;
-    requestInFlight.current = true;
+    if (!budgetPortalAuth.currentUser) return;
+    const request = ++latestRequest.current;
     if (manual) setRefreshing(true);
     setError(null);
     try {
@@ -56,6 +79,7 @@ export default function BudgetPortalPage() {
       }
       const response = await authenticatedBudgetPortalFetch(`/api/budget-portal/summary?${params.toString()}`, { cache: "no-store" });
       const data = await response.json() as BudgetPortalSummaryResponse & { error?: string };
+      if (request !== latestRequest.current) return;
       if (!response.ok) {
         if (response.status === 401) {
           setSummary(null);
@@ -65,11 +89,13 @@ export default function BudgetPortalPage() {
       }
       setSummary(data);
     } catch (refreshError) {
+      if (request !== latestRequest.current) return;
       setError(refreshError instanceof Error ? refreshError.message : "Budget information could not be loaded.");
     } finally {
-      requestInFlight.current = false;
-      setLoading(false);
-      setRefreshing(false);
+      if (request === latestRequest.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, [endMonth, periodPreset, startMonth, viewBasis]);
 
@@ -78,7 +104,7 @@ export default function BudgetPortalPage() {
     void prepareBudgetPortalAuth().then(() => {
       unsubscribe = onAuthStateChanged(budgetPortalAuth, (user) => {
         setSessionReady(true);
-        if (user) void refresh();
+        if (user) void refresh(true);
         else setLoading(false);
       });
     });
@@ -93,104 +119,114 @@ export default function BudgetPortalPage() {
     return () => window.clearInterval(timer);
   }, [refresh, summary]);
 
+  // Step from the period on screen. A preset such as "Previous quarter" does not
+  // touch the custom month fields, so stepping from those would jump elsewhere.
+  const stepMonth = (direction: -1 | 1) => {
+    if (!summary?.period) return;
+    const next = addReportingMonths(
+      direction === -1 ? summary.period.startMonth : summary.period.endMonth,
+      direction,
+    );
+    setStartMonth(next);
+    setEndMonth(next);
+    setPeriodPreset("custom");
+  };
+
   const logout = async () => {
     setSummary(null);
     await signOut(budgetPortalAuth);
   };
 
   if (!sessionReady || loading) {
-    return <main className="flex min-h-dvh items-center justify-center bg-brand-mint p-6"><p className="text-muted-foreground">Loading your budget access…</p></main>;
+    return <main className="p-6 text-muted-foreground" role="status">Loading your budgets…</main>;
   }
 
   if (!budgetPortalAuth.currentUser || !summary) {
     return (
-      <main className="brand-grid flex min-h-dvh items-center justify-center bg-brand-mint p-4">
-        <Card className="w-full max-w-md">
-          <CardHeader><LedgerlyBrand className="mb-4" /><CardTitle>Budget access needed</CardTitle><CardDescription>{error || "Request a new one-time code from the Ledgerly sign-in page."}</CardDescription></CardHeader>
-          <CardContent><Button asChild className="w-full"><Link href="/signin?budget=1">Return to sign in</Link></Button></CardContent>
-        </Card>
+      <main className="mx-auto min-h-dvh max-w-md px-4 pt-10 sm:pt-20">
+        <LedgerlyBrand className="mb-10" />
+        <h1 className="text-[1.375rem] font-semibold">Budget access needed</h1>
+        <p className="mb-6 mt-2 text-muted-foreground">{error || "Get a new one-time code from the sign-in page to see your budgets."}</p>
+        <Button asChild className="h-11 w-full sm:w-auto"><Link href="/signin?budget=1">Return to sign in</Link></Button>
       </main>
     );
   }
 
+  const { freshness } = summary;
+  const reviewed = freshness.reviewedThrough ? ledgerDate(freshness.reviewedThrough) : null;
+
   return (
-    <main className="min-h-dvh bg-brand-mint/60 pb-[max(2rem,env(safe-area-inset-bottom))]">
-      <header className="sticky top-0 z-10 border-b bg-card/95 backdrop-blur">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <LedgerlyBrand />
-          <div className="flex items-center gap-2">
-            <Button aria-label="Refresh" variant="outline" size="sm" className="h-10 gap-2" onClick={() => void refresh(true)} disabled={refreshing}>
-              <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`} /> <span className="hidden sm:inline">Refresh</span>
-            </Button>
-            <Button variant="ghost" size="sm" className="h-10 gap-2" onClick={() => void logout()}><LogOut className="h-4 w-4" /> Sign out</Button>
+    <main className="min-h-dvh pb-[max(2rem,env(safe-area-inset-bottom))]">
+      <header className="border-b pt-[env(safe-area-inset-top)]">
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-2 sm:px-6">
+          <LedgerlyBrand markClassName="h-8 w-8" />
+          <div className="flex items-center gap-1">
+            <Button variant="ghost" className="px-3 font-normal" onClick={() => void refresh(true)} disabled={refreshing}>Refresh</Button>
+            <Button variant="ghost" className="px-3 font-normal" onClick={() => void logout()}>Sign out</Button>
           </div>
         </div>
       </header>
-      <div className="mx-auto max-w-5xl space-y-5 px-4 py-6 sm:px-6 sm:py-8">
-        <div>
-          <p className="text-sm font-medium text-primary">Read-only Budget Portal</p>
-          <h1 className="mt-1 font-headline text-2xl font-bold sm:text-3xl">{summary.viewer.displayName ? `${summary.viewer.displayName}'s budgets` : "Your assigned budgets"}</h1>
-          <p className="mt-2 text-sm text-muted-foreground">Recorded spending reflects finalized ledger activity. You cannot view transactions or change financial data here.</p>
-        </div>
 
-        <div className="flex w-fit rounded-lg border bg-card p-1" role="group" aria-label="Budget view basis">
-          {(["monthly", "yearly"] as const).map((basis) => <Button key={basis} variant={viewBasis === basis ? "default" : "ghost"} size="sm" className="min-h-10" onClick={() => setViewBasis(basis)}>{basis === "monthly" ? "Monthly" : "Yearly"}</Button>)}
-        </div>
+      <div className="mx-auto max-w-5xl space-y-4 px-4 py-5 sm:px-6 sm:py-7">
+        <PageHeader
+          title={summary.viewer.displayName ? `${summary.viewer.displayName}’s budgets` : "Your budgets"}
+          meta={<span>{formatFinancialFreshness(freshness.latestTransactionDate, "No posted spending in these months")}</span>}
+        />
 
-        <Card>
-          <CardHeader className="pb-3"><CardTitle className="text-lg">Reporting period</CardTitle><CardDescription>Review only the months covered by the selected period. This does not change approved budgets.</CardDescription></CardHeader>
-          <CardContent className="space-y-3">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-              <label className="grid gap-1 text-sm font-medium">Preset<select className="h-10 rounded-md border bg-background px-3 font-normal" value={periodPreset} onChange={(event) => setPeriodPreset(event.target.value)}><option value="current-month">Current month</option><option value="previous-month">Previous month</option><option value="current-quarter">Current quarter</option><option value="previous-quarter">Previous quarter</option><option value="year-to-date">Year to date</option><option value="full-year">Full calendar year</option><option value="previous-year">Previous calendar year</option><option value="custom">Custom month range</option></select></label>
-              {periodPreset === "custom" ? <>
-                <label className="grid gap-1 text-sm font-medium">Start month<input type="month" className="h-10 rounded-md border bg-background px-3 font-normal" value={startMonth} onChange={(event) => setStartMonth(event.target.value)} /></label>
-                <label className="grid gap-1 text-sm font-medium">End month<input type="month" className="h-10 rounded-md border bg-background px-3 font-normal" value={endMonth} min={startMonth} onChange={(event) => setEndMonth(event.target.value)} /></label>
-              </> : null}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex w-full items-center justify-between sm:w-auto sm:justify-start">
+            <Button variant="ghost" size="icon" className="w-11 md:w-9" disabled={!summary.period} onClick={() => stepMonth(-1)} aria-label="Previous month"><ChevronLeft className="h-4 w-4" /></Button>
+            <span className="text-center font-semibold sm:min-w-32" aria-live="polite">{summary.period?.label}</span>
+            <Button variant="ghost" size="icon" className="w-11 md:w-9" disabled={!summary.period} onClick={() => stepMonth(1)} aria-label="Next month"><ChevronRight className="h-4 w-4" /></Button>
+          </div>
+          <select className={`${fieldClass} flex-1 sm:flex-none`} aria-label="Period" value={periodPreset} onChange={(event) => setPeriodPreset(event.target.value)}>
+            {PRESETS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+          <Segmented label="Show amounts by" value={viewBasis} options={[["monthly", "Monthly"], ["yearly", "Yearly"]] as const} onChange={setViewBasis} />
+          {periodPreset === "custom" ? (
+            <div className="flex w-full items-center gap-2 sm:w-auto">
+              <input type="month" aria-label="First month" className={`${fieldClass} flex-1`} value={startMonth} onChange={(event) => { const next = event.target.value; if (!next) return; setStartMonth(next); if (next > endMonth) setEndMonth(next); }} />
+              <span className="text-sm text-muted-foreground">to</span>
+              <input type="month" aria-label="Last month" className={`${fieldClass} flex-1`} value={endMonth} min={startMonth} onChange={(event) => { if (event.target.value) setEndMonth(event.target.value); }} />
             </div>
-            <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground"><Button variant="outline" size="sm" onClick={() => { const next = addReportingMonths(startMonth, -1); setStartMonth(next); setEndMonth(next); setPeriodPreset("custom"); }} aria-label="Previous month"><ChevronLeft className="h-4 w-4" /></Button><span aria-live="polite">{summary?.period?.label ?? "Loading period"}</span><Button variant="outline" size="sm" onClick={() => { const next = addReportingMonths(endMonth, 1); setStartMonth(next); setEndMonth(next); setPeriodPreset("custom"); }} aria-label="Next month"><ChevronRight className="h-4 w-4" /></Button></div>
-          </CardContent>
-        </Card>
+          ) : null}
+        </div>
 
-        {error ? <Alert variant="destructive"><AlertCircle className="h-4 w-4" /><AlertTitle>Refresh failed</AlertTitle><AlertDescription>{error} The last loaded figures remain visible.</AlertDescription></Alert> : null}
-        {summary.notice ? <Alert><AlertCircle className="h-4 w-4" /><AlertTitle>Overlapping budget cards</AlertTitle><AlertDescription>{summary.notice}</AlertDescription></Alert> : null}
-        {summary.unavailableAssignments > 0 ? <Alert><AlertCircle className="h-4 w-4" /><AlertTitle>Assignment changed</AlertTitle><AlertDescription>{summary.unavailableAssignments} assigned budget is no longer available. Ask the owner to update your access.</AlertDescription></Alert> : null}
-
-        <Card>
-          <CardHeader className="pb-3"><CardTitle className="text-lg">Data freshness</CardTitle><CardDescription>A recent calculation is not the same as a complete bank sync or owner review.</CardDescription></CardHeader>
-          <CardContent className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-xl border p-3"><div className="flex items-center gap-2 font-medium"><Clock3 className="h-4 w-4" /> Summary updated</div><p className="mt-1 text-muted-foreground">{dateTime(summary.freshness.summaryUpdatedAt)}</p></div>
-            <div className="rounded-xl border p-3"><div className="flex items-center gap-2 font-medium">{summary.freshness.bankCoverage === "failed" ? <WifiOff className="h-4 w-4 text-destructive" /> : <RefreshCw className="h-4 w-4" />} Bank activity synced</div><p className="mt-1 text-muted-foreground">{dateTime(summary.freshness.bankActivitySyncedAt)} · {summary.freshness.bankCoverage}</p></div>
-            <div className="rounded-xl border p-3"><div className="flex items-center gap-2 font-medium"><CheckCircle2 className="h-4 w-4" /> Reviewed through</div><p className="mt-1 text-muted-foreground">{summary.freshness.reviewedThrough || "Not set"} · Entire ledger</p></div>
-            <div className="rounded-xl border p-3"><div className="flex items-center gap-2 font-medium"><Target className="h-4 w-4" /> Financial activity</div><p className="mt-1 text-muted-foreground">{summary.freshness.latestTransactionDate ? `Transactions through ${new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${summary.freshness.latestTransactionDate}T12:00:00Z`))}` : "No posted activity in this scope"}</p></div>
-          </CardContent>
-        </Card>
+        {error ? <p role="alert" className="border-l-2 border-destructive pl-3 text-destructive">{error} These are the last figures that loaded.</p> : null}
+        {freshness.bankCoverage === "failed" || freshness.bankCoverage === "partial" ? (
+          <p className="border-l-2 border-warning pl-3">Recent bank activity may be missing: {BANK_COVERAGE[freshness.bankCoverage]}.</p>
+        ) : null}
+        {summary.unavailableAssignments > 0 ? (
+          <p className="border-l-2 border-warning pl-3">
+            {summary.unavailableAssignments === 1 ? "One budget you were given is" : `${summary.unavailableAssignments} budgets you were given are`} no longer available. Ask the person who invited you to update your access.
+          </p>
+        ) : null}
 
         {summary.budgets.length === 0 ? (
-          <Card className="py-8 text-center"><CardHeader><Target className="mx-auto h-10 w-10 text-muted-foreground" /><CardTitle>No budgets are assigned</CardTitle><CardDescription>The owner may have revoked access, deleted a budget, or not completed an assignment.</CardDescription></CardHeader></Card>
+          <p className="border-y border-rule py-8 text-muted-foreground">No budgets are shared with you right now. Ask the person who invited you to check your access.</p>
         ) : (
-          <div className="grid gap-5 md:grid-cols-2">
-            {summary.budgets.map((budget) => (
-              <Card key={budget.id} className={budget.overBudget ? "border-destructive/60" : ""}>
-                <CardHeader>
-                  <div className="flex items-start justify-between gap-3"><div><CardTitle className="break-words text-xl">{budget.name}</CardTitle><CardDescription>{budget.periodLabel} · {budget.period === "monthly" ? "Monthly" : "Yearly"} budget{budget.rollupKind === "parent-limit" ? " · Parent limit" : budget.rollupKind === "calculated" ? " · Calculated total" : budget.rollupKind === "additive" ? " · Additional allocation" : ""}</CardDescription></div>{budget.overBudget ? <Badge variant="destructive">Over budget</Badge> : budget.overallocatedMinor ? <Badge variant="outline">Overallocated</Badge> : null}</div>
-                </CardHeader>
-                <CardContent className="space-y-5">
-                  <div className="grid grid-cols-3 gap-2">
-                    <div><p className="text-xs text-muted-foreground">Budgeted</p><p className="mt-1 font-semibold">{currency(budget.budgetedMinor)}</p></div>
-                    <div><p className="text-xs text-muted-foreground">Recorded</p><p className="mt-1 font-semibold">{currency(budget.spendingMinor)}</p></div>
-                    <div><p className="text-xs text-muted-foreground">Remaining</p><p className={`mt-1 font-semibold ${budget.overBudget ? "text-destructive" : ""}`}>{currency(budget.remainingMinor)}</p></div>
-                  </div>
-                  <div><div className="mb-2 flex justify-between text-sm"><span>Used</span><span>{budget.percentageUsed === null ? "No budget amount" : `${budget.percentageUsed.toFixed(1)}%`}</span></div><Progress value={Math.max(0, Math.min(100, budget.percentageUsed ?? 0))} className={budget.overBudget ? "[&>div]:bg-destructive" : ""} /></div>
-                  {budget.unallocatedMinor ? <p className="text-xs text-muted-foreground">Unallocated: {currency(budget.unallocatedMinor)}</p> : null}
-                  {budget.overallocatedMinor ? <p className="text-xs font-medium text-destructive">Child allocations exceed this limit by {currency(budget.overallocatedMinor)}</p> : null}
-                  {budget.monthBreakdown && budget.monthBreakdown.length > 1 ? <details className="border-t pt-4"><summary className="cursor-pointer text-sm font-medium">Show month-by-month detail</summary><div className="mt-3 space-y-2">{budget.monthBreakdown.map((month) => <div key={month.month} className="grid grid-cols-3 gap-2 text-xs"><span className="text-muted-foreground">{new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${month.month}-01T12:00:00Z`))}</span><span className="text-right">{currency(month.budgetedMinor)} budget</span><span className="text-right">{currency(month.spendingMinor)} spent</span></div>)}</div></details> : null}
-                  {budget.categoryBreakdown.length > 1 ? <div className="space-y-2 border-t pt-4"><p className="text-sm font-medium">Authorized category breakdown</p>{budget.categoryBreakdown.slice(0, 8).map((line) => <div key={`${line.categoryId}:${line.name}`} className="flex justify-between gap-4 text-sm"><span className="truncate text-muted-foreground">{line.name}</span><span>{currency(line.spendingMinor)}</span></div>)}</div> : null}
-                  {budget.overlapsOtherAssignedBudget ? <p className="text-xs text-muted-foreground">This card overlaps another assigned parent or child budget. Do not add the cards together.</p> : null}
-                </CardContent>
-              </Card>
-            ))}
+          <div aria-busy={refreshing} className={refreshing ? "opacity-60" : undefined}>
+            <AssignedBudgetList budgets={summary.budgets} periodLabel={summary.period?.label} />
           </div>
         )}
+        {summary.notice ? <p className="text-sm text-muted-foreground">{summary.notice}</p> : null}
+
+        <section aria-labelledby="figures-heading" className="pt-4 text-sm">
+          <h2 id="figures-heading" className="border-b border-rule pb-2 font-semibold">How current these figures are</h2>
+          <dl>
+            {([
+              ["Reviewed by the bookkeeper", reviewed ? `Through ${reviewed}` : "No review date set"],
+              ["Bank activity", freshness.bankActivitySyncedAt ? `${dateTime(freshness.bankActivitySyncedAt)}, ${BANK_COVERAGE[freshness.bankCoverage]}` : "No bank connection on record"],
+              ["This page", `Updated ${dateTime(freshness.summaryUpdatedAt)}`],
+            ] as const).map(([label, value]) => (
+              <div key={label} className="flex flex-wrap justify-between gap-x-6 border-b py-2">
+                <dt className="text-muted-foreground">{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="mt-3 text-muted-foreground">Spending counts posted transactions only. You can view these budgets but not change them.</p>
+        </section>
       </div>
     </main>
   );

@@ -259,7 +259,7 @@ export async function buildBudgetPortalSummary({
       now,
     ),
     notice: calculation.budgets.some((budget) => budget.overlapsOtherAssignedBudget)
-      ? "Some budget cards overlap by category. Each card is accurate on its own; do not add overlapping cards together."
+      ? "Some of these budgets overlap by category. Each one is right on its own, but do not add them together."
       : null,
   };
 }

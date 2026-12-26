@@ -14,13 +14,13 @@ import {
 import { MainNav } from "@/components/main-nav";
 import { UserNav } from "@/components/user-nav";
 import { useAuth } from "@/hooks/use-auth";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
-import { PlusCircle, Download, MoreHorizontal, ArrowRightLeft } from "lucide-react";
+import { MoreHorizontal } from "lucide-react";
 import { UserDataProvider } from "@/hooks/use-user-data";
 import { useCategories } from "@/hooks/use-categories";
 import { AccountsProvider, useAccounts } from "@/hooks/use-accounts";
-import { TransactionDataProvider, useTransactionData } from "@/hooks/use-transactions";
+import { TransactionDataProvider, useAllTransactions, useTransactionData } from "@/hooks/use-transactions";
 import { AdSenseScript } from "@/components/adsense-script";
 import { useRouter } from 'next/navigation';
 import { Button } from "@/components/ui/button";
@@ -28,14 +28,12 @@ import { AdBanner } from "@/components/ad-banner";
 import { cn } from "@/lib/utils";
 import { YearSwitcher } from "@/components/year-switcher";
 import { ComparisonProvider } from "@/hooks/use-comparison";
-import { ComparisonSwitcher } from "@/components/comparison-switcher";
 import { LedgerlyBrand } from "@/components/icons";
 import { MobileBottomNav } from "@/components/mobile-bottom-nav";
 import {
     DropdownMenu,
     DropdownMenuContent,
     DropdownMenuItem,
-    DropdownMenuLabel,
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import dynamic from "next/dynamic";
@@ -44,6 +42,11 @@ import { AccountSwitcher } from "@/components/account-switcher";
 import { useToast } from "@/hooks/use-toast";
 import { EnvelopesProvider } from "@/hooks/use-envelopes";
 import { calendarDateToLedgerDate } from "@/lib/ledger-date";
+import { ComparisonStatus } from "@/components/comparison-status";
+import { DisplayMenu } from "@/components/display-menu";
+import { useBankDuplicates } from "@/hooks/use-bank-duplicates";
+import { isTransactionReviewable } from "@/lib/categorization";
+import { LEDGERLY_LAYOUT_DENSITY } from "@/lib/ui-layout";
 
 const NewTransactionSheet = dynamic(
     () =>
@@ -61,6 +64,11 @@ const ImportTransactionsDialog = dynamic(
     { ssr: false },
 );
 
+const AskLedgerly = dynamic(
+    () => import("@/components/chat/ask-ledgerly").then((module) => module.AskLedgerly),
+    { ssr: false },
+);
+
 const NewTransferSheet = dynamic(
     () =>
         import("@/components/new-transfer-sheet").then(
@@ -73,7 +81,7 @@ const NewTransferSheet = dynamic(
 function AppLayoutSkeleton() {
     return (
         <div className="flex min-h-screen">
-            <div className="hidden md:flex flex-col w-64 border-r">
+            <div className="hidden md:flex flex-col w-[13.25rem] border-r">
                 <div className="p-4">
                     <Skeleton className="h-8 w-32" />
                 </div>
@@ -88,7 +96,7 @@ function AppLayoutSkeleton() {
                     <Skeleton className="h-8 w-32" />
                     <div className="ml-auto flex items-center gap-4">
                         <Skeleton className="h-8 w-24" />
-                        <Skeleton className="h-8 w-8 rounded-full" />
+                        
                     </div>
                 </header>
                 <main className="p-6">
@@ -103,11 +111,19 @@ function MainAppShell({ children }: { children: React.ReactNode }) {
     const { categories } = useCategories();
     const { addTransaction, addTransfer, importTransactions } = useTransactionData();
     const { activeAccounts } = useAccounts();
-    const { user, activeYear } = useAuth();
+    const { user, activeYear, uiLayout } = useAuth();
+    // Everything waiting on the review page: entries without a category, and possible duplicates.
+    const { transactions: allTransactions } = useAllTransactions({ respectAccountFilter: false });
+    const { duplicates } = useBankDuplicates();
+    const needsCategory = useMemo(
+        () => allTransactions.filter(isTransactionReviewable).length + duplicates.length,
+        [allTransactions, duplicates],
+    );
     const { toast } = useToast();
     const [isImportSheetOpen, setIsImportSheetOpen] = useState(false);
     const [isNewTxSheetOpen, setIsNewTxSheetOpen] = useState(false);
     const [isTransferSheetOpen, setIsTransferSheetOpen] = useState(false);
+    const [isAskOpen, setIsAskOpen] = useState(false);
     
     const systemYear = new Date().getFullYear();
     const isReadOnly = activeYear < systemYear;
@@ -119,6 +135,13 @@ function MainAppShell({ children }: { children: React.ReactNode }) {
         url.searchParams.delete('import');
         window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
     }, []);
+
+    useEffect(() => {
+        document.documentElement.dataset.density = LEDGERLY_LAYOUT_DENSITY[uiLayout];
+        return () => {
+            delete document.documentElement.dataset.density;
+        };
+    }, [uiLayout]);
 
     const showAds =
         process.env.NEXT_PUBLIC_ADSENSE_ENABLED === 'true' &&
@@ -141,44 +164,48 @@ function MainAppShell({ children }: { children: React.ReactNode }) {
         <SidebarProvider>
             <a
                 href="#main-content"
-                className="fixed left-3 top-[calc(env(safe-area-inset-top)+0.75rem)] z-[100] -translate-y-24 rounded-lg bg-primary px-4 py-2 font-semibold text-primary-foreground shadow-lg transition-transform focus:translate-y-0"
+                className="print:hidden fixed left-3 top-[calc(env(safe-area-inset-top)+0.75rem)] z-[100] -translate-y-24 rounded-md bg-primary px-4 py-2 font-semibold text-primary-foreground transition-transform focus:translate-y-0"
             >
                 Skip to main content
             </a>
             <Sidebar>
                 <SidebarHeader>
-                    <LedgerlyBrand inverse stacked className="px-2 py-3" markClassName="h-9 w-9" />
+                    <LedgerlyBrand className="gap-2.5 px-2 pb-1 pt-3" markClassName="h-7 w-7" />
                 </SidebarHeader>
                 <SidebarContent>
-                    <MainNav />
+                    <MainNav needsCategory={needsCategory} />
                 </SidebarContent>
                 <SidebarFooter>
-                    <div className="px-2 py-2 md:hidden">
+                    <DisplayMenu />
+                    <div className="px-2 pb-2 md:hidden">
                         <UserNav />
                     </div>
                 </SidebarFooter>
             </Sidebar>
 
             <SidebarInset className="flex min-w-0 flex-col">
-                 <header className="sticky top-0 z-20 flex h-[calc(3.75rem+env(safe-area-inset-top))] shrink-0 items-center gap-1.5 border-b bg-card/90 px-3 pt-[env(safe-area-inset-top)] shadow-sm shadow-foreground/[0.03] backdrop-blur-xl md:h-16 md:gap-2 md:px-4 md:pt-0">
+                 <header className="sticky top-0 z-20 flex h-[calc(3.75rem+env(safe-area-inset-top))] shrink-0 items-center gap-1.5 border-b bg-background px-4 pt-[env(safe-area-inset-top)] print:hidden md:h-14 md:gap-2 md:px-8 md:pt-0 xl:px-12">
                     <SidebarTrigger aria-label="Open navigation menu" className="hidden md:flex" />
                     <YearSwitcher />
                     <AccountSwitcher />
-                    <div className="hidden md:block">
-                        <ComparisonSwitcher />
-                    </div>
-
                     <div className="ml-auto flex min-w-0 items-center gap-1.5 md:gap-2">
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            className="hidden md:flex"
+                            onClick={() => setIsAskOpen(true)}
+                        >
+                            Ask Ledgerly
+                        </Button>
                         <Button
                             variant="outline"
                             size="sm"
                             disabled={isReadOnly}
                             title={isReadOnly ? "You cannot import transactions into a past year." : "Import transactions"}
-                            className="hidden items-center md:flex"
+                            className="hidden items-center lg:flex"
                             onClick={() => setIsImportSheetOpen(true)}
                         >
-                            <Download className="h-4 w-4 md:mr-2" />
-                            <span>Import</span>
+                            Import
                         </Button>
 
                         <Button
@@ -193,8 +220,7 @@ function MainAppShell({ children }: { children: React.ReactNode }) {
                             className="hidden items-center lg:flex"
                             onClick={() => setIsTransferSheetOpen(true)}
                         >
-                            <ArrowRightLeft className="h-4 w-4 lg:mr-2" />
-                            <span>Transfer</span>
+                            Transfer
                         </Button>
 
                         <Button
@@ -202,12 +228,10 @@ function MainAppShell({ children }: { children: React.ReactNode }) {
                             disabled={isReadOnly}
                             title={isReadOnly ? "You cannot add transactions to a past year." : "Add new transaction"}
                             aria-label={isReadOnly ? "Adding transactions is unavailable for past years" : "Add transaction"}
-                            className="h-11 min-w-11 px-3 md:h-9"
+                            className="hidden md:flex"
                             onClick={() => setIsNewTxSheetOpen(true)}
                         >
-                            <PlusCircle className="h-4 w-4 min-[360px]:mr-1.5 md:mr-2" />
-                            <span className="hidden min-[440px]:inline md:hidden">Add</span>
-                            <span className="hidden md:inline">New</span>
+                            Add transaction
                         </Button>
 
                         <DropdownMenu>
@@ -222,13 +246,14 @@ function MainAppShell({ children }: { children: React.ReactNode }) {
                                 </Button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end" className="w-56">
-                                <DropdownMenuLabel>Quick actions</DropdownMenuLabel>
+                                <DropdownMenuItem onSelect={() => setIsAskOpen(true)} className="min-h-11 md:hidden">
+                                    Ask Ledgerly
+                                </DropdownMenuItem>
                                 <DropdownMenuItem
                                     disabled={isReadOnly || activeAccounts.length < 2}
                                     onSelect={() => setIsTransferSheetOpen(true)}
                                     className="min-h-11"
                                 >
-                                    <ArrowRightLeft className="h-4 w-4" />
                                     <span>Transfer between accounts</span>
                                 </DropdownMenuItem>
                                 <DropdownMenuItem
@@ -236,7 +261,6 @@ function MainAppShell({ children }: { children: React.ReactNode }) {
                                     onSelect={() => setIsImportSheetOpen(true)}
                                     className="min-h-11"
                                 >
-                                    <Download className="h-4 w-4" />
                                     <span>Import transactions</span>
                                 </DropdownMenuItem>
                             </DropdownMenuContent>
@@ -264,6 +288,7 @@ function MainAppShell({ children }: { children: React.ReactNode }) {
                             categories={categories}
                         />
                     ) : null}
+                    {isAskOpen ? <AskLedgerly open={isAskOpen} onOpenChange={setIsAskOpen} /> : null}
                     {isTransferSheetOpen ? (
                         <NewTransferSheet
                             isOpen={isTransferSheetOpen}
@@ -279,21 +304,26 @@ function MainAppShell({ children }: { children: React.ReactNode }) {
                         />
                     ) : null}
                 </header>
-                <div className={cn("ledgerly-app-content min-w-0 flex-1", showAds && "ledgerly-app-content--with-ads")}>
+                <div className="print:hidden"><ComparisonStatus /></div>
+                <div className={cn("ledgerly-app-content min-w-0 flex-1 print:pb-0", showAds && "ledgerly-app-content--with-ads")}>
                     <main
                         id="main-content"
                         tabIndex={-1}
-                        className="min-w-0 max-w-full flex-1 overflow-y-auto p-4 outline-none md:p-6 lg:p-8 xl:p-10"
+                        className="min-w-0 max-w-full flex-1 overflow-y-auto p-4 outline-none md:px-8 md:py-6 xl:px-12 print:overflow-visible print:p-0"
                     >
                         {children}
                     </main>
                 </div>
                  {showAds && (
-                    <footer className="ledgerly-ad-footer fixed right-0 z-30 w-full transition-[width] md:w-[calc(100%-16rem)] peer-data-[collapsible=icon]:w-[calc(100%-3rem)]">
+                    <footer className="ledgerly-ad-footer fixed right-0 print:hidden z-30 w-full transition-[width] md:w-[calc(100%-13.25rem)] peer-data-[collapsible=icon]:w-[calc(100%-3rem)]">
                         <AdBanner showAds={showAds} slot="9876543210" className="mx-auto" />
                     </footer>
                 )}
-                <MobileBottomNav />
+                <MobileBottomNav
+                    needsCategory={needsCategory}
+                    canAdd={!isReadOnly}
+                    onAdd={() => setIsNewTxSheetOpen(true)}
+                />
             </SidebarInset>
         </SidebarProvider>
     )
@@ -312,14 +342,9 @@ function AccountDataBoundary({
   if (error && !primaryAccountId) {
     return (
       <div className="flex min-h-dvh items-center justify-center p-6">
-        <div className="max-w-md rounded-xl border bg-card p-6 text-center">
-          <h1 className="font-headline text-xl font-semibold">
-            Accounts could not be prepared
-          </h1>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Your existing data has not been changed. Refresh the page to
-            try again.
-          </p>
+        <div role="alert" className="max-w-md border-l-2 border-destructive pl-4">
+          <h1 className="text-[1.375rem] font-semibold leading-tight">Your accounts could not load</h1>
+          <p className="mt-2">Your records have not changed. Refresh the page to try again.</p>
         </div>
       </div>
     );
@@ -377,7 +402,7 @@ export default function AppLayout({
   children: React.ReactNode;
 }) {
   return (
-    <AppProviders enableChat>
+    <AppProviders>
       <AuthenticatedAppLayout>{children}</AuthenticatedAppLayout>
     </AppProviders>
   );

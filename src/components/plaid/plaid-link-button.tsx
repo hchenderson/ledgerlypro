@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Building2, Loader2, RefreshCw } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -12,17 +11,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import { useAccounts } from "@/hooks/use-accounts";
 import { usePlaid, type PlaidAccountMapping } from "@/hooks/use-plaid";
 import { useToast } from "@/hooks/use-toast";
+import { useAllTransactions } from "@/hooks/use-transactions";
+import { todayLedgerDate, transactionLedgerDate } from "@/lib/ledger-date";
 import type { AccountRole, PlaidItem } from "@/types";
 
 declare global {
@@ -105,10 +100,13 @@ export function PlaidLinkButton({
   const [busy, setBusy] = useState(false);
   const [mappingItem, setMappingItem] = useState<PlaidItem | null>(null);
   const [mappingSelections, setMappingSelections] = useState<Record<string, string>>({});
+  const [startDates, setStartDates] = useState<Record<string, string>>({});
+  const { transactions, loading: ledgerLoading } = useAllTransactions({ enabled: Boolean(mappingItem), respectAccountFilter: false });
   const resumeAttempted = useRef(false);
 
   useEffect(() => {
     if (!mappingItem) return;
+    setStartDates({});
     setMappingSelections(
       Object.fromEntries(
         (mappingItem.availableAccounts ?? []).map((account) => [
@@ -123,6 +121,27 @@ export function PlaidLinkButton({
   const mappingCount = useMemo(
     () => Object.values(mappingSelections).filter((value) => value !== "ignore").length,
     [mappingSelections],
+  );
+
+  /** The day of the newest entry in an account already kept here, so its history is not imported again. */
+  const defaultStartDate = (accountId: string) => {
+    const today = todayLedgerDate();
+    const isMain = activeAccounts.find((account) => account.id === accountId)?.isDefault;
+    const newest = transactions
+      .filter((transaction) => transaction.accountId === accountId || (isMain && !transaction.accountId))
+      .map((transaction) => transactionLedgerDate(transaction))
+      .filter((date) => date <= today)
+      .sort()
+      .at(-1);
+    return newest ?? today;
+  };
+  const chosenStartDate = (plaidAccountId: string) => {
+    const selected = mappingSelections[plaidAccountId] ?? "ignore";
+    return startDates[plaidAccountId]
+      ?? (selected.startsWith("existing:") && !ledgerLoading ? defaultStartDate(selected.slice("existing:".length)) : "");
+  };
+  const missingStartDate = Object.entries(mappingSelections).some(
+    ([plaidAccountId, selected]) => selected.startsWith("existing:") && !chosenStartDate(plaidAccountId),
   );
 
   const openLink = useCallback(async (resumeSession?: PlaidOAuthSession) => {
@@ -223,12 +242,19 @@ export function PlaidLinkButton({
       const mappings: PlaidAccountMapping[] = (mappingItem.availableAccounts ?? []).map((account) => {
         const selected = mappingSelections[account.plaidAccountId] ?? "ignore";
         if (selected === "ignore") return { plaidAccountId: account.plaidAccountId, action: "ignore" };
-        if (selected.startsWith("existing:")) return { plaidAccountId: account.plaidAccountId, action: "existing", accountId: selected.slice("existing:".length) };
-        return { plaidAccountId: account.plaidAccountId, action: "create", role: selected.slice("create:".length) as AccountRole };
+        const startDate = chosenStartDate(account.plaidAccountId) || undefined;
+        if (selected.startsWith("existing:")) return { plaidAccountId: account.plaidAccountId, action: "existing", startDate, accountId: selected.slice("existing:".length) };
+        return { plaidAccountId: account.plaidAccountId, action: "create", startDate, role: selected.slice("create:".length) as AccountRole };
       });
       await plaid.mapAccounts(mappingItem.plaidItemId, mappings);
-      if (mappingCount > 0) await plaid.sync(mappingItem.plaidItemId);
-      toast({ title: "Bank accounts connected", description: `${mappingCount} account${mappingCount === 1 ? " is" : "s are"} now syncing with Ledgerly.` });
+      const synced = mappingCount > 0 ? await plaid.sync(mappingItem.plaidItemId) : {};
+      const held = Number(synced.possibleDuplicates ?? 0);
+      toast({
+        title: "Bank accounts connected",
+        description: held > 0
+          ? `${held} bank ${held === 1 ? "entry looks" : "entries look"} like ones you already have. Check them under Needs a category.`
+          : `${mappingCount} account${mappingCount === 1 ? " is" : "s are"} now syncing with Ledgerly.`,
+      });
       setMappingItem(null);
     } catch (error) {
       toast({ variant: "destructive", title: "Accounts could not be prepared", description: error instanceof Error ? error.message : "Try again." });
@@ -240,8 +266,7 @@ export function PlaidLinkButton({
   return (
     <>
       <Button type="button" size={size} variant={variant} onClick={() => void openLink()} disabled={busy || !canConnect}>
-        {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : reconnectItemId ? <RefreshCw className="mr-2 h-4 w-4" /> : <Building2 className="mr-2 h-4 w-4" />}
-        {reconnectItemId ? "Reconnect" : canConnect ? "Connect bank" : "Plaid setup required"}
+        {busy ? "Connecting…" : reconnectItemId ? "Reconnect" : "Connect bank"}
       </Button>
 
       <Dialog open={Boolean(mappingItem)} onOpenChange={(open) => !open && !busy && setMappingItem(null)}>
@@ -249,42 +274,38 @@ export function PlaidLinkButton({
           <DialogHeader>
             <DialogTitle>Choose where each bank account belongs</DialogTitle>
             <DialogDescription>
-              Create a new Ledgerly account, link to one you already made, or leave an account out. This prevents duplicate balances.
+              If you already track an account in Ledgerly, link to it so its balance is not counted twice. Import from the day your own entries stop.
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-4">
+          <ul className="border-t border-rule">
             {(mappingItem?.availableAccounts ?? []).map((account) => (
-              <div key={account.plaidAccountId} className="grid gap-2 rounded-xl border p-4 sm:grid-cols-[1fr_16rem] sm:items-center">
+              <li key={account.plaidAccountId} className="grid gap-2 border-b py-3 sm:grid-cols-[1fr_16rem] sm:items-start">
                 <div>
-                  <p className="font-semibold">{account.officialName || account.name}</p>
-                  <p className="text-sm text-muted-foreground">
-                    {account.subtype || account.type}{account.mask ? ` •••• ${account.mask}` : ""}
-                  </p>
+                  <p className="font-medium">{account.officialName || account.name}</p>
+                  <p className="text-sm text-muted-foreground">{account.subtype || account.type}{account.mask ? `, ending ${account.mask}` : ""}</p>
                 </div>
-                <div className="space-y-1.5">
-                  <Label className="sr-only">Mapping for {account.name}</Label>
-                  <Select value={mappingSelections[account.plaidAccountId]} onValueChange={(value) => setMappingSelections((current) => ({ ...current, [account.plaidAccountId]: value }))}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="create:standard">Create standard account</SelectItem>
-                      <SelectItem value="create:operating">Create main account</SelectItem>
-                      <SelectItem value="create:envelope">Create envelope account</SelectItem>
-                      <SelectItem value="create:debt">Create debt account</SelectItem>
-                      {activeAccounts.map((existing) => (
-                        <SelectItem key={existing.id} value={`existing:${existing.id}`}>Link to {existing.name}</SelectItem>
-                      ))}
-                      <SelectItem value="ignore">Do not import</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
+                <NativeSelect aria-label={`Where ${account.name} belongs`} value={mappingSelections[account.plaidAccountId] ?? "ignore"} onChange={(event) => { const { value } = event.target; setMappingSelections((current) => ({ ...current, [account.plaidAccountId]: value })); setStartDates((current) => { const { [account.plaidAccountId]: _dropped, ...rest } = current; return rest; }); }}>
+                  <option value="create:standard">New standard account</option>
+                  <option value="create:operating">New main account</option>
+                  <option value="create:envelope">New envelope account</option>
+                  <option value="create:debt">New debt account</option>
+                  {activeAccounts.map((existing) => <option key={existing.id} value={`existing:${existing.id}`}>Link to {existing.name}</option>)}
+                  <option value="ignore">Do not import</option>
+                </NativeSelect>
+                {(mappingSelections[account.plaidAccountId] ?? "ignore") === "ignore" ? null : (
+                  <div className="space-y-1 sm:col-start-2">
+                    <label className="block text-sm" htmlFor={`start-${account.plaidAccountId}`}>Import from</label>
+                    <Input id={`start-${account.plaidAccountId}`} type="date" max={todayLedgerDate()} value={chosenStartDate(account.plaidAccountId)} onChange={(event) => { const { value } = event.target; setStartDates((current) => ({ ...current, [account.plaidAccountId]: value })); }} />
+                    <p className="text-sm text-muted-foreground">{mappingSelections[account.plaidAccountId]?.startsWith("existing:") ? "Usually the day of your newest entry. Earlier bank entries stay out." : "Leave empty for all the history the bank sends."}</p>
+                  </div>
+                )}
+              </li>
             ))}
-          </div>
+          </ul>
           <DialogFooter>
             <Button variant="outline" onClick={() => setMappingItem(null)} disabled={busy}>Cancel</Button>
-            <Button onClick={finishMapping} disabled={busy}>
-              {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Import {mappingCount} account{mappingCount === 1 ? "" : "s"}
+            <Button onClick={finishMapping} disabled={busy || missingStartDate}>
+              {busy ? "Importing…" : `Import ${mappingCount} account${mappingCount === 1 ? "" : "s"}`}
             </Button>
           </DialogFooter>
         </DialogContent>

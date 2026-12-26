@@ -1,7 +1,8 @@
-
-// /app/reports/eoy/page.tsx
 "use client";
 
+import Link from "next/link";
+
+import { PageHeader } from "@/components/page-header";
 import { useCategories } from "@/hooks/use-categories";
 import { useGoals } from "@/hooks/use-goals";
 import { useAccounts } from "@/hooks/use-accounts";
@@ -52,7 +53,10 @@ export default function EOYReportPage() {
   }
 
   return (
-    <div className="px-0 py-2 sm:px-2 sm:py-4 lg:p-6">
+    <div className="space-y-5">
+      <div className="print:hidden">
+        <PageHeader title="Year end" meta={<Link href="/reports" className="text-link">All reports</Link>} />
+      </div>
       <EOYReport
         allTransactions={allTransactions}
         categories={categories}

@@ -14,7 +14,7 @@ async function signIn(page: Page) {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     await page.getByLabel("Email").fill(OWNER_EMAIL);
     await page.getByLabel("Password").fill(OWNER_PASSWORD);
-    await page.getByRole("button", { name: "Sign In", exact: true }).click();
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
     try {
       await page.waitForURL(/\/(?:dashboard|welcome)$/, { timeout: 45_000 });
       if (/\/welcome$/.test(page.url())) {
@@ -29,38 +29,47 @@ async function signIn(page: Page) {
     }
   }
   await expect(page).toHaveURL(/\/dashboard$/);
-  await expect(page.getByText("Dashboard", { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
 }
 
+// The seeded ledger and the dates these tests pick are fixed, so the browser's
+// calendar has to be fixed too. Without this the suite fails as months pass.
+const SUITE_TIME = new Date(process.env.LEDGERLY_TEST_NOW ?? "2026-11-10T17:00:00.000Z");
+
+test.beforeEach(async ({ context }) => {
+  await context.clock.setSystemTime(SUITE_TIME);
+});
+
 const layoutOptions = [
-  ["Clarified", "clarified"],
-  ["Desk", "bookkeepers-desk"],
-  ["Brief", "financial-brief"],
+  ["Standard", "clarified"],
+  ["Compact", "bookkeepers-desk"],
+  ["Roomy", "financial-brief"],
 ] as const;
 
-async function chooseLayout(page: Page, label: (typeof layoutOptions)[number][0]) {
+async function openDisplay(page: Page) {
+  if ((page.viewportSize()?.width ?? 1280) < 768) {
+    await page.getByRole("button", { name: "Open all navigation" }).click();
+  }
+  await page.getByRole("button", { name: "Display", exact: true }).click();
   await expect(page.getByTestId("view-switcher")).toBeVisible();
-  const fullLabel =
-    label === "Clarified"
-      ? "Ledgerly Clarified"
-      : label === "Desk"
-        ? "Bookkeeper’s Desk"
-        : "Financial Brief";
-  if ((page.viewportSize()?.width ?? 1280) >= 640) {
-    await page.getByRole("button", { name: label, exact: true }).click();
-  } else {
-    await page.getByRole("combobox", { name: "View" }).click();
-    await page.getByRole("option", { name: fullLabel, exact: true }).click();
+}
+
+async function closeDisplay(page: Page) {
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("view-switcher")).toBeHidden();
+  if ((page.viewportSize()?.width ?? 1280) < 768) {
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: "Navigation Menu" })).toBeHidden();
   }
+}
+
+async function chooseLayout(page: Page, label: (typeof layoutOptions)[number][0]) {
+  await openDisplay(page);
+  const option = page.getByTestId("view-switcher").getByRole("button", { name: label, exact: true });
+  await option.click();
   await expect(page.getByTestId("view-switcher")).toHaveAttribute("data-saving", "false");
-  if ((page.viewportSize()?.width ?? 1280) >= 640) {
-    await expect(page.getByRole("button", { name: label, exact: true })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-  } else {
-    await expect(page.getByRole("combobox", { name: "View" })).toContainText(fullLabel);
-  }
+  await expect(option).toHaveAttribute("aria-pressed", "true");
+  await closeDisplay(page);
 }
 
 function financialListenerStarts(page: Page) {
@@ -182,12 +191,12 @@ test("production layouts preserve prepared data, page state, preference, and fin
   await page.reload();
   await hideNextDevChrome(page);
   await expect(page.locator('[data-layout="financial-brief"]').first()).toBeVisible();
-  await expect(page.getByRole("button", { name: "Brief", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("html")).toHaveAttribute("data-density", "roomy");
 
   await page.goto("/transactions");
   await hideNextDevChrome(page);
   await page.getByLabel("Category filter").click();
-  await page.getByRole("option", { name: "Expense · Operations", exact: true }).click();
+  await page.getByRole("option", { name: /^Operations\s+Expense$/ }).click();
   const transactionIds = async () =>
     page.locator("[data-transaction-id]").evaluateAll((elements) =>
       [...new Set(elements.map((element) => element.getAttribute("data-transaction-id")))]
@@ -218,7 +227,7 @@ test("production layouts preserve prepared data, page state, preference, and fin
   expect(briefIds).toEqual(["recurring-actual"]);
   const transactionListenerBaseline = listenerStarts.size;
 
-  await chooseLayout(page, "Desk");
+  await chooseLayout(page, "Compact");
   await expect(page.getByLabel("Search transactions")).toHaveValue("recurring-actual");
   expect(await transactionIds()).toEqual(briefIds);
   await page.setViewportSize({ width: 1180, height: 820 });
@@ -228,12 +237,12 @@ test("production layouts preserve prepared data, page state, preference, and fin
   await expect(page.getByTestId("transaction-inspector")).toContainText("recurring-actual");
   const inspectorCategory = page.getByTestId("transaction-inspector").getByRole("combobox");
   await inspectorCategory.click();
-  await page.getByRole("option", { name: "Operations > Fees", exact: true }).click();
+  await page.getByRole("option", { name: /^Fees\s+Operations/ }).click();
   await expect(inspectorCategory).toContainText("Fees");
-  await chooseLayout(page, "Clarified");
+  await chooseLayout(page, "Standard");
   await expect(page.getByLabel("Search transactions")).toHaveValue("recurring-actual");
   expect(await transactionIds()).toEqual(briefIds);
-  await chooseLayout(page, "Desk");
+  await chooseLayout(page, "Compact");
   await expect(page.getByTestId("transaction-inspector")).toContainText("recurring-actual");
   await expect(page.getByTestId("transaction-inspector").getByRole("combobox")).toContainText("Fees");
   await page.getByLabel("Search transactions").fill("");
@@ -305,7 +314,7 @@ test("production layouts preserve prepared data, page state, preference, and fin
   await page.waitForTimeout(300);
   expect(listenerStarts.size).toBe(reportListenerBaseline);
 
-  await chooseLayout(page, "Clarified");
+  await chooseLayout(page, "Standard");
 });
 
 async function latestPortalPin(email: string, excludedChallengeIds: string[] = []) {
@@ -351,7 +360,7 @@ async function expirePortalChallenge(challengeId: string) {
   const app = initializeApp({ projectId: "ledgerly-release-demo" }, `portal-expire-${Date.now()}-${Math.random()}`);
   try {
     await getFirestore(app).collection("budgetPortalChallenges").doc(challengeId).update({
-      expiresAt: Timestamp.fromMillis(Date.now() - 1),
+      expiresAt: Timestamp.fromMillis(SUITE_TIME.getTime() - 60_000),
     });
   } finally {
     await deleteApp(app);
@@ -371,7 +380,7 @@ test("authenticated owner release workflows stay isolated and preserve financial
   });
 
   await signIn(page);
-  await chooseLayout(page, "Clarified");
+  await chooseLayout(page, "Standard");
 
   await page.goto("/reports");
   await page.getByRole("tab", { name: "Yearly" }).click();
@@ -389,10 +398,61 @@ test("authenticated owner release workflows stay isolated and preserve financial
   await page.goto("/budgets");
   await expect(page.getByRole("heading", { name: "Budgets" })).toBeVisible();
   await expect(page.getByText("November 2026", { exact: true })).toBeVisible();
-  await expect(page.getByText("$103.00", { exact: true })).toHaveCount(2);
+  // The Operations parent, its Supplies line and the total.
+  await expect(page.getByRole("table").getByText("$103.00", { exact: true })).toHaveCount(3);
+
+  // Import one new budget and one change, then edit the yearly one from the monthly view.
+  await page.getByRole("button", { name: "Import budgets" }).click();
+  const budgetImport = page.getByRole("dialog");
+  await budgetImport.locator("#budget-import-file").setInputFiles({
+    name: "budgets.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("Category Path,Amount,Period,Year\nOperations > Supplies,310,Monthly,2026\nOperations > Fees,50,Monthly,2026\nOperations,500,Monthly,2026\nOperations,100,Quarterly,2026\n"),
+  });
+  await budgetImport.getByRole("button", { name: "Continue" }).click();
+  await budgetImport.getByRole("button", { name: "Check rows" }).click();
+  await expect(budgetImport.getByText(/2 rows need attention/)).toBeVisible();
+  await budgetImport.getByRole("button", { name: "Includes its lines" }).click();
+  await expect(budgetImport.getByText(/1 row needs attention/)).toBeVisible();
+  await expect(budgetImport.getByText("2 rows will not be saved.")).toBeVisible();
+  await expect(budgetImport.getByRole("button", { name: "Save 2 budgets" })).toBeDisabled();
+  await budgetImport.getByRole("checkbox", { name: /Replace 1 existing budget/ }).click();
+  await budgetImport.getByRole("button", { name: "Save 2 budgets" }).click();
+  await expect(budgetImport.getByRole("heading", { name: "2 budgets saved" })).toBeVisible({ timeout: 30_000 });
+  await budgetImport.getByRole("button", { name: "Done" }).click();
+
+  const budgetDialog = page.getByRole("dialog", { name: "Edit 2026 budget" });
+  await page.getByRole("button", { name: "Edit Supplies budget" }).click();
+  await expect(budgetDialog.getByLabel("Budget amount")).toHaveValue("310");
+  await budgetDialog.getByRole("button", { name: "Yearly" }).click();
+  await expect(budgetDialog.getByLabel("Budget amount")).toHaveValue("3720");
+  await budgetDialog.getByRole("button", { name: "Save budget" }).click();
+  await expect(budgetDialog).toBeHidden({ timeout: 30_000 });
+  await expect(page.getByRole("table").getByText("$310.00", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Edit Supplies budget" }).click();
+  await expect(budgetDialog.getByLabel("Budget amount")).toHaveValue("3720");
+  await budgetDialog.getByLabel("Budget amount").fill("3600");
+  await budgetDialog.getByRole("button", { name: "Save budget" }).click();
+  await expect(budgetDialog).toBeHidden({ timeout: 30_000 });
+  await expect(page.getByRole("table").getByText("$300.00", { exact: true }).first()).toBeVisible();
+
+  // Deleting needs a backup and the typed phrase, and leaves every other budget alone.
+  await page.getByRole("button", { name: "Edit Fees budget" }).click();
+  await budgetDialog.getByRole("button", { name: "Delete…" }).click();
+  const deleteDialog = page.getByRole("dialog", { name: "Delete this budget?" });
+  await expect(deleteDialog.getByText("After deletion")).toBeVisible({ timeout: 30_000 });
+  await deleteDialog.getByLabel(/Type DELETE SELECTED BUDGETS/).fill("DELETE SELECTED BUDGETS");
+  await expect(deleteDialog.getByRole("button", { name: "Delete budgets" })).toBeDisabled();
+  const backupPromise = page.waitForEvent("download");
+  await deleteDialog.getByRole("button", { name: "Download backup CSV" }).click();
+  expect((await backupPromise).suggestedFilename()).toContain("ledgerly-budget-backup");
+  await deleteDialog.getByRole("button", { name: "Delete budgets" }).click();
+  await expect(deleteDialog).toBeHidden({ timeout: 30_000 });
+  await expect(page.getByRole("button", { name: "Edit Fees budget" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Edit Supplies budget" })).toBeVisible();
 
   await page.goto("/reports");
-  await page.getByRole("tab", { name: "Advanced" }).click();
+  await page.getByRole("tab", { name: "Quarterly" }).click();
   await page.getByRole("button", { name: "Generate a new quarterly report" }).click();
   const quarterlyDialog = page.getByRole("dialog", { name: "Generate Quarterly Report" });
   await quarterlyDialog.getByRole("button", { name: /Reference date:/ }).click();
@@ -444,7 +504,7 @@ test("authenticated owner release workflows stay isolated and preserve financial
   await transactionSheet.getByLabel("Description").fill("E2E Manual Expense");
   await transactionSheet.getByLabel("Amount").fill("25.50");
   await transactionSheet.getByRole("combobox").nth(1).click({ force: true });
-  await page.getByRole("option", { name: "Supplies" }).click();
+  await page.getByRole("option", { name: /^Supplies\s/ }).click();
   await transactionSheet.getByRole("button", { name: "Create Transaction" }).click();
   await expect(transactionSheet).toBeHidden({ timeout: 45_000 });
 
@@ -456,7 +516,16 @@ test("authenticated owner release workflows stay isolated and preserve financial
   await editSheet.getByLabel("Amount").fill("26.50");
   await editSheet.getByRole("button", { name: "Save Changes" }).click();
   await expect(editSheet).toBeHidden({ timeout: 45_000 });
-  await expect(page.getByRole("cell", { name: "-$26.50", exact: true })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "−$26.50", exact: true })).toBeVisible();
+
+  // The editor can delete, which is the only way to do it on a phone.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: /E2E Manual Expense/ }).click();
+  await page.getByRole("dialog", { name: "Edit Transaction" }).getByRole("button", { name: "Delete E2E Manual Expense" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(page.getByText("Transaction deleted", { exact: true })).toBeVisible();
+  await expect(page.locator("[data-transaction-id]").filter({ hasText: "E2E Manual Expense" })).toHaveCount(0);
+  await page.setViewportSize({ width: 1280, height: 720 });
 
   if (process.env.LEDGERLY_RULES_PROFILE === "proposed") {
     await page.getByRole("cell", { name: "recurring-actual", exact: true }).click();
@@ -465,7 +534,7 @@ test("authenticated owner release workflows stay isolated and preserve financial
     await protectedEditSheet.getByRole("button", { name: "Save Changes" }).click();
     await expect(protectedEditSheet).toBeVisible();
     await expect(protectedEditSheet.getByLabel("Amount")).toHaveValue("104");
-    await expect(protectedEditSheet.getByText(/permission|could not be saved/i)).toBeVisible();
+    await expect(protectedEditSheet.getByText("The bank sets this entry's date and amount. Change them back, then save again.")).toBeVisible();
     await protectedEditSheet.getByRole("button", { name: "Cancel" }).click();
     await expect(protectedEditSheet).toBeHidden();
   }
@@ -478,37 +547,26 @@ test("authenticated owner release workflows stay isolated and preserve financial
   await expect(transferSheet).toBeHidden({ timeout: 45_000 });
 
   await page.getByRole("button", { name: "Import", exact: true }).click();
-  const importDialog = page.getByRole("dialog", { name: "Step 1: Upload CSV" });
+  const importDialog = page.getByRole("dialog", { name: "Import transactions" });
   await importDialog.locator('input[type="file"]').setInputFiles({
     name: "release-import.csv",
     mimeType: "text/csv",
-    buffer: Buffer.from("date,description,credit,debit,category\n2026-03-01,E2E CSV Income,50,,Giving\n"),
+    buffer: Buffer.from(
+      "date,description,credit,debit,category\n2026-03-01,E2E CSV Income,50,,Giving\nnot a date,E2E CSV Broken,20,,Giving\n",
+    ),
   });
-  await importDialog.getByRole("button", { name: "Upload & Continue" }).click();
-  await page.getByRole("button", { name: "Review Data" }).click();
-  await expect(page.getByRole("dialog", { name: "Step 3: Review & Confirm" })).toBeVisible();
-  await page.getByRole("button", { name: "Confirm & Import" }).click();
-  await expect(page.getByRole("dialog", { name: "Step 3: Review & Confirm" })).toBeHidden({ timeout: 45_000 });
+  await importDialog.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Check rows" }).click();
+  const importCheck = page.getByRole("dialog", { name: "Check the rows" });
+  // A row that cannot be read is shown, never dropped.
+  await expect(importCheck.locator('input[value="E2E CSV Broken"]').or(importCheck.getByText("E2E CSV Broken")).first()).toBeVisible();
+  await page.screenshot({ path: "artifacts/import-check.png" });
+  await importCheck.getByRole("button", { name: "Add 1 transaction" }).click();
+  await expect(importCheck).toBeHidden({ timeout: 45_000 });
   await expect(page.getByRole("cell", { name: "E2E CSV Income", exact: true })).toBeVisible({ timeout: 30_000 });
 
-  await page.goto("/receipt-scanner");
-  await page.locator('input[type="file"]').setInputFiles({
-    name: "synthetic-receipt.png",
-    mimeType: "image/png",
-    buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2nWQAAAAASUVORK5CYII=", "base64"),
-  });
-  await page.getByRole("button", { name: "Scan with AI" }).click();
-  await expect(page.getByText("Synthetic Receipt Vendor")).toBeVisible({ timeout: 75_000 });
-  await page.getByRole("button", { name: "Create Transaction" }).click();
-  const receiptSheet = page.getByRole("dialog", { name: "New Transaction" });
-  await expect(receiptSheet.getByRole("textbox", { name: "Date" })).toHaveValue("02/20/2026");
-  await receiptSheet.getByRole("radio", { name: "Expense" }).click();
-  await receiptSheet.getByRole("combobox", { name: "Category" }).click();
-  await page.getByRole("option", { name: "Supplies" }).click();
-  await expect(receiptSheet.getByRole("combobox", { name: "Category" })).toContainText("Supplies");
-  await receiptSheet.getByRole("button", { name: "Create Transaction" }).click();
-  await expect(receiptSheet).toBeHidden({ timeout: 45_000 });
-  await expect(page.getByText("Synthetic Receipt Vendor")).toBeHidden();
+  const removedPage = await page.request.get("/receipt-scanner");
+  expect(removedPage.status()).toBe(404);
 
   await page.goto("/recurring");
   const confirmedRecurring = page.getByText("Confirmed links (1)");
@@ -542,18 +600,20 @@ test("owner grants and revokes read-only PIN budget access", async ({ page, brow
   await page.goto("/settings/budget-access");
   await expect(page.getByRole("heading", { name: "Budget Access" })).toBeVisible();
 
+  await page.getByRole("button", { name: "Invite a leader" }).click();
   await page.getByLabel("Email").fill(OWNER_EMAIL);
-  await page.getByLabel("Display name (optional)").fill("Owner-email leader");
+  await page.getByLabel("Name (optional)").fill("Owner-email leader");
   await page.getByText("Operations", { exact: true }).click();
   await page.getByText("Operations > Supplies", { exact: true }).click();
-  await page.getByRole("button", { name: "Preview permitted summary" }).click();
+  await page.getByRole("button", { name: "Preview what they see" }).click();
   await expect(page.getByRole("dialog", { name: "Leader preview" }).getByText("Operations", { exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Grant access" }).click();
   await expect(page.getByText(/Access saved/)).toBeVisible();
 
+  await page.getByRole("button", { name: "Invite a leader" }).click();
   await page.getByLabel("Email").fill(leaderTwo);
-  await page.getByLabel("Display name (optional)").fill("Second leader");
+  await page.getByLabel("Name (optional)").fill("Second leader");
   await page.getByText("Operations > Supplies", { exact: true }).click();
   await page.getByRole("button", { name: "Grant access" }).click();
   await expect(page.getByText(leaderTwo)).toBeVisible();
@@ -597,7 +657,7 @@ test("owner grants and revokes read-only PIN budget access", async ({ page, brow
   });
   expect(forbiddenOwnerApi.status).toBe(401);
 
-  const beforeRefreshResponse = viewerPage.waitForResponse((response) => response.url().endsWith("/api/budget-portal/summary"));
+  const beforeRefreshResponse = viewerPage.waitForResponse((response) => new URL(response.url()).pathname === "/api/budget-portal/summary");
   await viewerPage.getByRole("button", { name: "Refresh" }).click();
   const beforeRefresh = await (await beforeRefreshResponse).json() as { budgets: Array<{ name: string; spendingMinor: number }> };
   const beforeSupplies = beforeRefresh.budgets.find((budget) => budget.name.endsWith("Supplies"))?.spendingMinor;
@@ -622,7 +682,7 @@ test("owner grants and revokes read-only PIN budget access", async ({ page, brow
   } finally {
     await deleteApp(dbApp);
   }
-  const afterRefreshResponse = viewerPage.waitForResponse((response) => response.url().endsWith("/api/budget-portal/summary"));
+  const afterRefreshResponse = viewerPage.waitForResponse((response) => new URL(response.url()).pathname === "/api/budget-portal/summary");
   await viewerPage.getByRole("button", { name: "Refresh" }).click();
   const afterRefresh = await (await afterRefreshResponse).json() as { budgets: Array<{ name: string; spendingMinor: number }> };
   expect(afterRefresh.budgets.find((budget) => budget.name.endsWith("Supplies"))?.spendingMinor).toBe(beforeSupplies! + 1000);
@@ -647,9 +707,9 @@ test("owner grants and revokes read-only PIN budget access", async ({ page, brow
   await viewerPage.getByRole("button", { name: "Refresh" }).click();
   await expect(viewerPage.getByText("Operations", { exact: true })).toBeVisible();
 
-  page.once("dialog", (dialog) => dialog.accept());
-  await page.getByText(`${OWNER_EMAIL} · 2 budgets`, { exact: true }).locator("..").locator("..").getByRole("button", { name: "Revoke" }).click();
-  await expect(page.getByText("revoked", { exact: true })).toBeVisible();
+  await page.getByText(`${OWNER_EMAIL} · 2 budgets`, { exact: true }).locator("..").locator("..").getByRole("button", { name: "Revoke…" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Revoke access" }).click();
+  await expect(page.getByText("Revoked", { exact: true })).toBeVisible();
   await viewerPage.getByRole("button", { name: "Refresh" }).click();
   await expect(viewerPage.getByText("Budget access needed", { exact: true })).toBeVisible();
 
@@ -746,4 +806,109 @@ test("owner grants and revokes read-only PIN budget access", async ({ page, brow
   expect((await rateLimited.json() as { challengeId?: string }).challengeId).toBeUndefined();
   await viewerContext.close();
   await secondContext.close();
+});
+
+test("Claude's suggestions appear for review and can be used", async ({ page }, testInfo) => {
+  const app = initializeApp({ projectId: "ledgerly-release-demo" }, `claude-${testInfo.project.name}-${Date.now()}`);
+  const owner = getFirestore(app).collection("users").doc("release-owner");
+  const entry = (id: string, description: string, overrides = {}) => ({
+    id, description, merchantName: description, date: "2026-11-09T12:00:00.000Z", ledgerDate: "2026-11-09", amount: 42.5, amountMinor: 4250, currency: "USD",
+    type: "expense", category: "Uncategorized", accountId: "checking", source: "plaid", provider: "plaid", providerTransactionId: id, postingStatus: "posted",
+    possibleTransfer: false, classificationLocked: false, categorizationStatus: "needs-categorization", categorizationSource: "uncategorized", ...overrides,
+  });
+  const suggest = (id: string, values: object) => ({ type: "claude-suggestion", transactionId: id, confidence: "medium", createdAt: "2026-11-10T12:00:00.000Z", ...values });
+  const transactions = [
+    entry("claude-paper", "Corner Stationers"),
+    entry("claude-transfer", "Online Payment Thank You"),
+    entry("claude-filed", "Print Shop", { category: "Operations > Fees", categoryId: "fees", categorizationStatus: "auto-categorized", categorizationSource: "claude" }),
+  ];
+  const decisions = [
+    suggest("claude-paper", { kind: "category", categoryId: "supplies", categoryName: "Operations > Supplies", reason: "A stationery shop, but it also sells gifts." }),
+    suggest("claude-transfer", { kind: "transfer", reason: "Looks like a payment to your own credit card." }),
+  ];
+  try {
+    await Promise.all([
+      ...transactions.map((item) => owner.collection("transactions").doc(item.id).set(item)),
+      ...decisions.map((item) => owner.collection("categorizationAudit").doc(`claude-${item.transactionId}`).set(item)),
+    ]);
+    await signIn(page);
+    await page.goto("/transactions/review");
+    await expect(page.getByText("Claude suggests Operations > Supplies.")).toBeVisible();
+    await expect(page.getByText("Claude thinks this is a transfer.")).toBeVisible();
+    await expect(page.getByText("Print Shop")).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath("claude-suggestions.png") });
+    await page.getByRole("button", { name: "Use Operations > Supplies for Corner Stationers" }).click();
+    await expect(page.getByText("Claude suggests Operations > Supplies.")).toHaveCount(0);
+    await expect.poll(async () => (await owner.collection("transactions").doc("claude-paper").get()).data()).toMatchObject({
+      categoryId: "supplies", categorizationSource: "manual", categorizationStatus: "manually-categorized", classificationLocked: true,
+    });
+  } finally {
+    await Promise.all([
+      ...transactions.map((item) => owner.collection("transactions").doc(item.id).delete()),
+      ...decisions.map((item) => owner.collection("categorizationAudit").doc(`claude-${item.transactionId}`).delete()),
+    ]);
+    await deleteApp(app);
+  }
+});
+
+test("a bank is linked from a start date, and possible duplicates wait for an answer", async ({ page }, testInfo) => {
+  const app = initializeApp({ projectId: "ledgerly-release-demo" }, `duplicates-${testInfo.project.name}-${Date.now()}`);
+  const owner = getFirestore(app).collection("users").doc("release-owner");
+  const mine = {
+    id: "dup-mine", description: "Cleaning crew", date: "2026-11-08", ledgerDate: "2026-11-08", amount: 87.65, amountMinor: 8765, currency: "USD",
+    type: "expense", category: "Operations > Fees", categoryId: "fees", accountId: "checking", source: "actual",
+  };
+  const hold = (id: string, description: string) => ({
+    type: "bank-duplicate", status: "waiting", transactionId: id, matchedTransactionId: "dup-mine", plaidItemId: "synthetic-item", createdAt: "2026-11-10", updatedAt: "2026-11-10",
+    transaction: { ...mine, id, description, date: "2026-11-09T12:00:00.000Z", ledgerDate: "2026-11-09", category: "Uncategorized", source: "plaid", provider: "plaid", providerItemId: "synthetic-item", providerTransactionId: id, postingStatus: "posted", categorizationStatus: "needs-categorization", categorizationSource: "uncategorized" },
+  });
+  const holds = [hold("dup-same", "SPARKLE CLEANING"), hold("dup-separate", "SPARKLE EXTRA")];
+  const mapped: Array<{ mappings: Array<Record<string, string>> }> = [];
+  try {
+    await Promise.all([
+      owner.collection("transactions").doc(mine.id).set(mine),
+      ...holds.map((item) => owner.collection("categorizationAudit").doc(`duplicate-${item.transactionId}`).set(item)),
+    ]);
+    await signIn(page);
+    await page.goto("/transactions/review");
+    const section = page.getByRole("region", { name: "Possibly already in your books" });
+    await expect(section.getByText("In your books: Cleaning crew, Nov 8, 2026")).toHaveCount(2);
+    await section.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath("possible-duplicates.png") });
+    await section.getByRole("button", { name: "SPARKLE CLEANING is the same entry" }).click();
+    await expect(section.getByText("SPARKLE CLEANING")).toHaveCount(0);
+    await section.getByRole("button", { name: "Add SPARKLE EXTRA as a separate entry" }).click();
+    await expect(section).toHaveCount(0);
+    expect((await owner.collection("transactions").doc("dup-same").get()).exists).toBe(false);
+    expect((await owner.collection("transactions").doc("dup-separate").get()).data()).toMatchObject({ amountMinor: 8765, provider: "plaid" });
+
+    // Plaid's own window is replaced here, so nothing leaves this computer.
+    await page.addInitScript(() => {
+      window.Plaid = { create: ({ onSuccess }) => ({ open: () => onSuccess("public-synthetic", {}), destroy: () => undefined }) };
+    });
+    await page.route("**/api/plaid/config", (route) => route.fulfill({ json: { configured: true, environment: "sandbox", realTimeBalanceEnabled: false } }));
+    await page.route("**/api/plaid/link-token", (route) => route.fulfill({ json: { linkToken: "synthetic" } }));
+    await page.route("**/api/plaid/exchange", (route) => route.fulfill({ json: { item: { plaidItemId: "synthetic-item", availableAccounts: [{ plaidAccountId: "bank-1", name: "Everyday Checking", type: "depository", subtype: "checking", mask: "0000" }] } } }));
+    await page.route("**/api/plaid/accounts/map", (route) => { mapped.push(route.request().postDataJSON()); return route.fulfill({ json: {} }); });
+    await page.route("**/api/plaid/sync", (route) => route.fulfill({ json: { possibleDuplicates: 2 } }));
+    await page.goto("/accounts");
+    await page.getByRole("button", { name: "Connect bank" }).first().click();
+    const dialog = page.getByRole("dialog", { name: "Choose where each bank account belongs" });
+    await expect(dialog.getByLabel("Import from")).toHaveValue("");
+    await dialog.getByLabel("Where Everyday Checking belongs").selectOption("existing:checking");
+    await expect(dialog.getByLabel("Import from")).toHaveValue(/^2026-\d\d-\d\d$/);
+    await dialog.getByLabel("Import from").fill("");
+    await expect(dialog.getByRole("button", { name: "Import 1 account" })).toBeDisabled();
+    await dialog.getByLabel("Import from").fill("2026-11-05");
+    await page.screenshot({ path: testInfo.outputPath("start-date.png") });
+    await dialog.getByRole("button", { name: "Import 1 account" }).click();
+    await expect(page.getByText("2 bank entries look like ones you already have.").first()).toBeVisible();
+    expect(mapped[0].mappings).toEqual([{ plaidAccountId: "bank-1", action: "existing", accountId: "checking", startDate: "2026-11-05" }]);
+  } finally {
+    await Promise.all([
+      ...[mine.id, "dup-same", "dup-separate"].map((id) => owner.collection("transactions").doc(id).delete()),
+      ...holds.map((item) => owner.collection("categorizationAudit").doc(`duplicate-${item.transactionId}`).delete()),
+    ]);
+    await deleteApp(app);
+  }
 });

@@ -1,350 +1,256 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
 import dynamic from "next/dynamic";
-import { CheckCircle2, Edit3, ListChecks, Loader2, Plus, Sparkles, Trash2 } from "lucide-react";
+import { useMemo, useState } from "react";
+import { format } from "date-fns";
 
-import { Badge } from "@/components/ui/badge";
 import { CategorySelector } from "@/components/category-selector";
+import { PageHeader } from "@/components/page-header";
+import { BankDuplicates } from "@/components/review/bank-duplicates";
+import { RuleDialog } from "@/components/review/rule-dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { useAccounts } from "@/hooks/use-accounts";
-import { useCategorizationRules } from "@/hooks/use-categorization-rules";
+import { useAuth } from "@/hooks/use-auth";
 import { useCategories } from "@/hooks/use-categories";
-import { useToast } from "@/hooks/use-toast";
-import { useAllTransactions, useTransactionData } from "@/hooks/use-transactions";
+import { useCategorizationRules } from "@/hooks/use-categorization-rules";
+import { useClaudeSuggestions } from "@/hooks/use-claude-suggestions";
 import { useEnvelopes } from "@/hooks/use-envelopes";
+import { useToast } from "@/hooks/use-toast";
+import { clearPossibleTransfer, useAllTransactions, useTransactionData } from "@/hooks/use-transactions";
 import { isTransactionReviewable } from "@/lib/categorization";
-import type { Category, SubCategory, Transaction } from "@/types";
+import { findCategoryWithPathById } from "@/lib/category-tree";
+import { formatMoney } from "@/lib/format-money";
 import { calendarDateToLedgerDate, transactionDateToDate } from "@/lib/ledger-date";
+import type { CategorizationRule, Transaction } from "@/types";
 
 const NewTransactionSheet = dynamic(
   () => import("@/components/new-transaction-sheet").then((module) => module.NewTransactionSheet),
   { ssr: false },
 );
 
-const currency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+const plural = (count: number) => `${count} transaction${count === 1 ? "" : "s"}`;
 
-interface CategoryOption {
-  id: string;
-  label: string;
-  type: "income" | "expense";
-}
-
-function flattenCategories(categories: Category[]) {
-  const result: CategoryOption[] = [];
-  const walk = (items: (Category | SubCategory)[], type: "income" | "expense", parents: string[] = []) => {
-    items.forEach((item) => {
-      const path = [...parents, item.name];
-      result.push({ id: item.id, label: path.join(" > "), type });
-      if (item.subCategories) walk(item.subCategories, type, path);
-    });
+function reviewedByHand() {
+  const now = new Date().toISOString();
+  return {
+    categorizationStatus: "manually-categorized" as const,
+    categorizationSource: "manual" as const,
+    classificationLocked: true,
+    categorizedAt: now,
+    reviewedAt: now,
   };
-  categories.forEach((category) => walk([category], category.type));
-  return result;
 }
 
-export default function NeedsCategorizationPage() {
+export default function ReviewTransactionsPage() {
   const { transactions, loading } = useAllTransactions({ respectAccountFilter: false });
+  const { user } = useAuth();
   const { updateTransaction } = useTransactionData();
   const { categories, loading: categoriesLoading, error: categoriesError } = useCategories();
-  const { getAccountName, activeAccounts } = useAccounts();
-  const { activeEnvelopes } = useEnvelopes();
-  const { rules, addRule, updateRule, deleteRule, applyRules } = useCategorizationRules();
+  const { getAccountName } = useAccounts();
+  const { getEnvelopeName } = useEnvelopes();
+  const { rules, updateRule, deleteRule } = useCategorizationRules();
+  const suggestions = useClaudeSuggestions();
   const { toast } = useToast();
   const [selected, setSelected] = useState<string[]>([]);
-  const [categoryId, setCategoryId] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [savingTransactionId, setSavingTransactionId] = useState<string | null>(null);
-  const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
-  const [ruleName, setRuleName] = useState("");
-  const [merchantText, setMerchantText] = useState("");
-  const [ruleType, setRuleType] = useState<"expense" | "income">("expense");
-  const [ruleCategoryId, setRuleCategoryId] = useState("");
-  const [ruleMatchField, setRuleMatchField] = useState<"merchant" | "description">("merchant");
-  const [ruleOperator, setRuleOperator] = useState<"contains" | "exact">("contains");
-  const [ruleAccountId, setRuleAccountId] = useState("all");
-  const [ruleMinimum, setRuleMinimum] = useState("");
-  const [ruleMaximum, setRuleMaximum] = useState("");
-  const [ruleProviderCategory, setRuleProviderCategory] = useState("");
-  const [ruleEnvelopeId, setRuleEnvelopeId] = useState("none");
-  const [rulePriority, setRulePriority] = useState("100");
-  const [ruleMarkReviewed, setRuleMarkReviewed] = useState(true);
+  const [savingIds, setSavingIds] = useState<string[]>([]);
+  const [editing, setEditing] = useState<Transaction | null>(null);
+  const [addingRule, setAddingRule] = useState(false);
+  const [deletingRule, setDeletingRule] = useState<CategorizationRule | null>(null);
 
-  const reviewable = useMemo(() => transactions.filter(isTransactionReviewable), [transactions]);
-  const options = useMemo(() => flattenCategories(categories), [categories]);
-  const selectedTransactions = reviewable.filter((transaction) => selected.includes(transaction.id));
-  const selectedType = selectedTransactions[0]?.type;
-  const mixedTypes = selectedTransactions.some((transaction) => transaction.type !== selectedType);
+  const waiting = useMemo(() => transactions.filter(isTransactionReviewable), [transactions]);
+  const chosen = waiting.filter((transaction) => selected.includes(transaction.id));
+  const chosenType = chosen[0]?.type === "income" ? "income" : "expense";
+  const mixed = chosen.some((transaction) => transaction.type !== chosen[0].type);
+  const ofType = (type: "income" | "expense") => waiting.filter((transaction) => transaction.type === type);
 
-  const manualCategoryValues = (category: CategoryOption) => {
-    const now = new Date().toISOString();
-    return {
-      categoryId: category.id,
-      category: category.label,
-      categorizationStatus: "manually-categorized" as const,
-      categorizationSource: "manual" as const,
-      classificationLocked: true,
-      categorizedAt: now,
-      reviewedAt: now,
-      possibleTransfer: false,
-    };
-  };
-
-  const categorizeOne = async (
-    transactionId: string,
-    transactionType: "income" | "expense" | "transfer",
-    nextCategoryId: string,
-  ) => {
-    const category = options.find(
-      (option) => option.id === nextCategoryId && option.type === transactionType,
-    );
-    if (!category) return;
-    setSavingTransactionId(transactionId);
+  const categorize = async (items: Transaction[], categoryId: string) => {
+    const path = findCategoryWithPathById(categoryId, categories)?.path.map((item) => item.name).join(" > ");
+    if (!path || items.length === 0) return;
+    setSavingIds(items.map((item) => item.id));
+    let saved = 0;
     try {
-      await updateTransaction(transactionId, manualCategoryValues(category));
-      toast({
-        title: "Transaction categorized",
-        description: `Assigned to ${category.label}.`,
-      });
-      setSelected((current) => current.filter((id) => id !== transactionId));
+      for (const item of items) {
+        if (item.possibleTransfer && user) await clearPossibleTransfer(user, item.id, categoryId);
+        else await updateTransaction(item.id, { ...reviewedByHand(), categoryId, category: path });
+        saved += 1;
+      }
+      toast({ title: items.length === 1 ? "Transaction categorized" : `${plural(saved)} categorized`, description: path });
     } catch (error) {
+      console.error("Categorizing failed:", error);
       toast({
         variant: "destructive",
-        title: "Transaction could not be updated",
-        description: error instanceof Error ? error.message : "Try again.",
+        title: saved ? `${saved} of ${items.length} were categorized` : "The category was not saved",
+        description: saved ? "The rest are still selected. Try them again." : "Nothing changed. Try again.",
       });
     } finally {
-      setSavingTransactionId(null);
+      const done = new Set(items.slice(0, saved).map((item) => item.id));
+      setSelected((current) => current.filter((id) => !done.has(id)));
+      setSavingIds([]);
     }
   };
 
-  const categorizeSelected = async () => {
-    const category = options.find((option) => option.id === categoryId);
-    if (!category || selectedTransactions.length === 0 || mixedTypes || category.type !== selectedType) return;
-    setSaving(true);
+  const changeRule = async (action: () => Promise<void>, failure: string) => {
     try {
-      for (const transaction of selectedTransactions) {
-        await updateTransaction(transaction.id, manualCategoryValues(category));
-      }
-      toast({ title: "Transactions categorized", description: `${selectedTransactions.length} transaction${selectedTransactions.length === 1 ? " was" : "s were"} updated.` });
-      setSelected([]);
-      setCategoryId("");
+      await action();
     } catch (error) {
-      toast({ variant: "destructive", title: "Transactions could not be updated", description: error instanceof Error ? error.message : "Try again." });
-    } finally {
-      setSaving(false);
+      toast({ variant: "destructive", title: failure, description: error instanceof Error ? error.message : "Try again." });
     }
   };
 
-  const createRule = async () => {
-    const category = options.find((option) => option.id === ruleCategoryId && option.type === ruleType);
-    if (!ruleName.trim() || !merchantText.trim() || !category) return;
-    setSaving(true);
-    try {
-      await addRule({
-        name: ruleName.trim(),
-        enabled: true,
-        priority: Number(rulePriority) || 100,
-        conditions: {
-          direction: ruleType,
-          ...(ruleAccountId !== "all" ? { accountIds: [ruleAccountId] } : {}),
-          ...(ruleMatchField === "merchant"
-            ? { merchantMatch: { operator: ruleOperator, value: merchantText.trim() } }
-            : { descriptionMatch: { operator: ruleOperator, value: merchantText.trim() } }),
-          ...(ruleProviderCategory.trim()
-            ? { providerCategoryDetailed: ruleProviderCategory.trim().toUpperCase() }
-            : {}),
-          ...(ruleMinimum.trim() && Number.isFinite(Number(ruleMinimum))
-            ? { minimumAmount: Math.max(0, Number(ruleMinimum)) }
-            : {}),
-          ...(ruleMaximum.trim() && Number.isFinite(Number(ruleMaximum))
-            ? { maximumAmount: Math.max(0, Number(ruleMaximum)) }
-            : {}),
-        },
-        actions: {
-          categoryId: category.id,
-          categoryName: category.label,
-          ...(ruleEnvelopeId !== "none" ? { envelopeId: ruleEnvelopeId } : {}),
-          markReviewed: ruleMarkReviewed,
-        },
-      });
-      const result = await applyRules();
-      toast({ title: "Rule created", description: `${Number(result.updated ?? 0)} existing transaction${Number(result.updated ?? 0) === 1 ? " was" : "s were"} categorized. Future imports will use it automatically.` });
-      setRuleName("");
-      setMerchantText("");
-      setRuleCategoryId("");
-      setRuleMinimum("");
-      setRuleMaximum("");
-      setRuleProviderCategory("");
-      setRuleEnvelopeId("none");
-    } catch (error) {
-      toast({ variant: "destructive", title: "Rule could not be created", description: error instanceof Error ? error.message : "Try again." });
-    } finally {
-      setSaving(false);
-    }
+  const describeRule = ({ conditions, actions }: CategorizationRule) => {
+    const match = conditions.merchantMatch ?? conditions.descriptionMatch;
+    const low = conditions.minimumAmount;
+    const high = conditions.maximumAmount;
+    return [
+      match ? `${conditions.merchantMatch ? "Merchant" : "Description"} ${match.operator === "exact" ? "is" : "contains"} “${match.value}”` : "Any text",
+      conditions.direction === "income" ? "income only" : null,
+      low !== undefined && high !== undefined ? `${formatMoney(low)} to ${formatMoney(high)}` : low !== undefined ? `at least ${formatMoney(low)}` : high !== undefined ? `at most ${formatMoney(high)}` : null,
+      conditions.accountIds?.length ? conditions.accountIds.map(getAccountName).join(", ") : null,
+      conditions.providerCategoryDetailed ?? conditions.providerCategoryPrimary ?? null,
+      actions.envelopeId ? `${getEnvelopeName(actions.envelopeId)} envelope` : null,
+      actions.markReviewed ? null : "still asks for review",
+    ].filter(Boolean).join(", ");
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+    <div className="space-y-8">
+      <div className="space-y-5">
         <div>
-          <h1 className="flex items-center gap-2 font-headline text-2xl font-bold tracking-tight sm:text-3xl"><ListChecks className="h-7 w-7" /> Needs categorization</h1>
-          <p className="mt-1 text-muted-foreground">Review imported activity, confirm possible transfers, and teach Ledgerly your rules.</p>
+          <Link href="/transactions" className="text-link mb-1 inline-flex min-h-8 items-center text-sm">All transactions</Link>
+          <PageHeader title="Needs a category" meta={loading ? null : <span>{plural(waiting.length)}</span>} />
         </div>
-        <Button variant="outline" asChild><Link href="/transactions">Back to transactions</Link></Button>
+
+        {categoriesError ? <p role="alert" className="border-l-2 border-destructive pl-3 text-destructive">Categories could not load. Refresh the page to try again.</p> : null}
+        {!categoriesLoading && !categoriesError && categories.length === 0 ? <p className="border-l-2 border-warning pl-3">There are no categories yet. <Link href="/categories" className="text-link">Add categories</Link> first.</p> : null}
+
+        {loading ? <Skeleton className="h-64" /> : waiting.length === 0 ? (
+          <p className="border-y border-rule py-8 text-muted-foreground">Everything has a category. New bank entries that match no rule will appear here.</p>
+        ) : (
+          <>
+            <div className="flex flex-col gap-3 md:min-h-10 md:flex-row md:items-center">
+              {chosen.length === 0 ? (
+                <p className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
+                  {(["expense", "income"] as const).filter((type) => ofType(type).length > 1).map((type) => (
+                    <button key={type} type="button" className="text-link min-h-11 md:min-h-8" onClick={() => setSelected(ofType(type).map((item) => item.id))}>Select all {ofType(type).length} {type === "income" ? "income entries" : "expenses"}</button>
+                  ))}
+                </p>
+              ) : (
+                <>
+                  <p className="font-medium">{chosen.length} selected</p>
+                  {mixed ? <p>Income and expenses use different categories. Select one kind at a time.</p> : (
+                    <div className="md:w-80"><CategorySelector aria-label="Category for the selected transactions" categories={categories} type={chosenType} value="" onValueChange={(id) => void categorize(chosen, id)} disabled={savingIds.length > 0 || categoriesLoading} placeholder={savingIds.length ? "Saving…" : "Choose a category for all"} /></div>
+                  )}
+                  <button type="button" className="text-link min-h-11 self-start text-sm md:min-h-8 md:self-auto" onClick={() => setSelected([])}>Clear selection</button>
+                </>
+              )}
+            </div>
+            <ul className="border-t border-rule">
+              {waiting.map((transaction) => {
+                const saving = savingIds.includes(transaction.id);
+                const transfer = transaction.type === "transfer";
+                const suggestion = transfer ? undefined : suggestions.get(transaction.id);
+                const suggestedPath = suggestion?.categoryId
+                  ? findCategoryWithPathById(suggestion.categoryId, categories)?.path.map((item) => item.name).join(" > ")
+                  : undefined;
+                return (
+                  <li key={transaction.id} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 border-b py-3 md:grid-cols-[auto_minmax(0,1fr)_8rem_18rem_4.5rem] md:items-center md:gap-x-5 md:py-2">
+                    <Checkbox aria-label={`Select ${transaction.description}`} className="mt-1 md:mt-0" disabled={transfer} checked={selected.includes(transaction.id)} onCheckedChange={(checked) => setSelected((current) => checked ? [...current, transaction.id] : current.filter((id) => id !== transaction.id))} />
+                    <div className="min-w-0">
+                      <p className="truncate font-medium">{transaction.description}</p>
+                      <p className="text-sm text-muted-foreground">
+                        {format(transactionDateToDate(transaction), "MMM d, yyyy")}, {getAccountName(transaction.accountId)}
+                        {transaction.postingStatus === "pending" ? ", pending" : ""}
+                        {transaction.providerCategoryPrimary ? `, bank says ${transaction.providerCategoryPrimary.replaceAll("_", " ").toLowerCase()}` : ""}
+                      </p>
+                      {transaction.possibleTransfer ? <Link href="/accounts" className="text-link text-sm">May be a transfer. Check for a match</Link> : null}
+                      {suggestion ? (
+                        <p className="text-sm">
+                          {suggestedPath ? `Claude suggests ${suggestedPath}. ` : suggestion.kind === "transfer" ? "Claude thinks this is a transfer. " : suggestion.kind === "refund" ? "Claude thinks this is a refund. " : "Claude was not sure. "}
+                          <span className="text-muted-foreground">{suggestion.reason}</span>{" "}
+                          {suggestedPath && suggestion.categoryId ? <button type="button" className="text-link min-h-11 md:min-h-8" disabled={saving} aria-label={`Use ${suggestedPath} for ${transaction.description}`} onClick={() => void categorize([transaction], suggestion.categoryId!)}>Use it</button> : null}
+                        </p>
+                      ) : null}
+                    </div>
+                    <p className={`text-right tabular-nums ${transaction.type === "income" ? "text-positive" : ""}`}>{transaction.type === "income" ? "+" : "−"}{formatMoney(Math.abs(transaction.amount))}</p>
+                    <div className="col-span-2 col-start-2 flex gap-2 md:contents">
+                      <div className="min-w-0 flex-1"><CategorySelector aria-label={`Category for ${transaction.description}`} categories={categories} type={transfer ? undefined : transaction.type as "income" | "expense"} value="" onValueChange={(id) => void categorize([transaction], id)} disabled={transfer || saving || categoriesLoading || Boolean(categoriesError)} placeholder={saving ? "Saving…" : "Choose a category"} /></div>
+                      {transfer ? <span /> : <Button variant="outline" size="sm" className="h-auto" aria-label={`Edit or split ${transaction.description}`} onClick={() => setEditing(transaction)}>Edit</Button>}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="text-sm text-muted-foreground">Edit an entry to split it between categories. Pending entries count in reports and balances once they post.</p>
+          </>
+        )}
       </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{reviewable.length} transaction{reviewable.length === 1 ? "" : "s"} to review</CardTitle>
-          <CardDescription>Pending items can be categorized now, but they will not affect reports, balances, or envelope spending until they post.</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {reviewable.length > 0 ? (
-            <div className="flex flex-col gap-3 rounded-xl border bg-secondary/30 p-3 sm:flex-row sm:items-end">
-              <div className="flex-1 space-y-1.5">
-                <Label>Category for selected transactions</Label>
-                <CategorySelector
-                  categories={categories}
-                  value={categoryId}
-                  onValueChange={setCategoryId}
-                  type={selectedType === "income" || selectedType === "expense" ? selectedType : undefined}
-                  disabled={mixedTypes || selected.length === 0 || categoriesLoading || Boolean(categoriesError)}
-                  placeholder={
-                    mixedTypes
-                      ? "Select only income or only expenses"
-                      : selected.length === 0
-                        ? "Select transactions below first"
-                        : categoriesLoading
-                          ? "Loading categories…"
-                          : "Search for a category"
-                  }
-                />
-                <p className="text-xs text-muted-foreground">
-                  {selected.length === 0
-                    ? "Use the checkboxes for a bulk update, or choose a category directly on one transaction below."
-                    : `${selected.length} transaction${selected.length === 1 ? "" : "s"} selected.`}
-                </p>
-              </div>
-              <Button onClick={categorizeSelected} disabled={!categoryId || selected.length === 0 || mixedTypes || saving}>{saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <CheckCircle2 className="mr-2 h-4 w-4" />} Categorize {selected.length || "selected"}</Button>
-            </div>
-          ) : null}
-          {loading ? <p className="text-sm text-muted-foreground">Loading imported activity…</p> : null}
-          {categoriesError ? (
-            <div className="rounded-xl border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive" role="alert">
-              Categories could not be loaded. Refresh this page, then check your <Link href="/categories" className="font-medium underline">Categories</Link> page if the problem continues.
-            </div>
-          ) : null}
-          {!categoriesLoading && !categoriesError && options.length === 0 ? (
-            <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
-              No categories are set up yet. <Link href="/categories" className="font-medium underline">Create categories</Link> before reviewing imported transactions.
-            </div>
-          ) : null}
-          {!loading && reviewable.length === 0 ? (
-            <div className="rounded-xl border border-dashed p-8 text-center"><CheckCircle2 className="mx-auto h-8 w-8 text-emerald-600" /><p className="mt-3 font-semibold">Everything is categorized</p><p className="mt-1 text-sm text-muted-foreground">New unmatched bank transactions will appear here after the next sync.</p></div>
-          ) : null}
-          <div className="space-y-2">
-            {reviewable.map((transaction) => (
-              <div key={transaction.id} className="grid grid-cols-[auto_minmax(0,1fr)] gap-3 rounded-xl border p-3 hover:bg-secondary/30 sm:grid-cols-[auto_minmax(0,1fr)_minmax(12rem,18rem)_auto] sm:items-start">
-                <Checkbox id={`review-${transaction.id}`} className="mt-1" checked={selected.includes(transaction.id)} onCheckedChange={(checked) => setSelected((current) => checked ? [...new Set([...current, transaction.id])] : current.filter((id) => id !== transaction.id))} />
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2"><Label htmlFor={`review-${transaction.id}`} className="cursor-pointer truncate font-medium">{transaction.description}</Label>{transaction.postingStatus === "pending" ? <Badge variant="outline">Pending</Badge> : null}{transaction.possibleTransfer ? <Badge variant="secondary">Possible transfer</Badge> : null}</div>
-                  <p className="mt-1 text-sm text-muted-foreground">{transactionDateToDate(transaction).toLocaleDateString()} · {getAccountName(transaction.accountId)}{transaction.providerCategoryPrimary ? ` · ${transaction.providerCategoryPrimary.replaceAll("_", " ").toLowerCase()}` : ""}</p>
-                  {transaction.possibleTransfer ? <Link href="/accounts" className="mt-1 inline-block text-sm font-medium text-primary underline-offset-4 hover:underline">Review transfer matches</Link> : null}
+      <BankDuplicates transactions={transactions} />
+
+      <section aria-labelledby="rules-heading">
+        <div className="mb-2 flex items-center justify-between gap-4">
+          <h2 id="rules-heading" className="font-semibold">Rules</h2>
+          <Button variant="outline" size="sm" disabled={categories.length === 0} onClick={() => setAddingRule(true)}>Add rule</Button>
+        </div>
+        {rules.length === 0 ? <p className="border-y border-rule py-6 text-muted-foreground">No rules yet. A rule gives matching bank entries a category as they arrive.</p> : (
+          <ul className="border-t border-rule">
+            {rules.map((rule) => (
+              <li key={rule.id} className="flex items-center justify-between gap-4 border-b py-2.5">
+                <div className="min-w-0">
+                  <p className="font-medium">{rule.name}{rule.enabled ? "" : " (off)"}</p>
+                  <p className="text-sm">{rule.actions.categoryName}</p>
+                  <p className="text-sm text-muted-foreground">{describeRule(rule)}</p>
                 </div>
-                <div className="col-span-2 min-w-0 sm:col-span-1">
-                  <CategorySelector
-                    categories={categories}
-                    type={transaction.type === "income" || transaction.type === "expense" ? transaction.type : undefined}
-                    value=""
-                    onValueChange={(nextCategoryId) => void categorizeOne(transaction.id, transaction.type, nextCategoryId)}
-                    disabled={categoriesLoading || Boolean(categoriesError) || savingTransactionId === transaction.id || transaction.type === "transfer"}
-                    placeholder={savingTransactionId === transaction.id ? "Saving…" : categoriesLoading ? "Loading categories…" : "Choose category"}
-                  />
-                  {transaction.type !== "transfer" ? (
-                    <Button type="button" variant="ghost" size="sm" className="mt-1 w-full" onClick={() => setEditingTransaction(transaction)}><Edit3 className="mr-2 h-4 w-4" /> Split or edit details</Button>
-                  ) : null}
+                <div className="flex shrink-0 items-center gap-3">
+                  <Switch checked={rule.enabled} aria-label={`Use the ${rule.name} rule`} onCheckedChange={(enabled) => void changeRule(() => updateRule(rule.id, { enabled }), "The rule was not changed")} />
+                  <Button variant="outline" size="sm" className="text-destructive hover:text-destructive" aria-label={`Delete the ${rule.name} rule`} onClick={() => setDeletingRule(rule)}>Delete…</Button>
                 </div>
-                <p className={`col-span-2 text-right font-semibold tabular-nums sm:col-span-1 sm:pt-2 ${transaction.type === "expense" ? "text-destructive" : "text-emerald-700"}`}>{transaction.type === "expense" ? "−" : "+"}{currency.format(transaction.amount)}</p>
-              </div>
+              </li>
             ))}
-          </div>
-        </CardContent>
-      </Card>
-      {editingTransaction ? (
+          </ul>
+        )}
+      </section>
+
+      <RuleDialog open={addingRule} onOpenChange={setAddingRule} />
+      <AlertDialog open={Boolean(deletingRule)} onOpenChange={(open) => { if (!open) setDeletingRule(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete the {deletingRule?.name} rule?</AlertDialogTitle>
+            <AlertDialogDescription>Transactions it already categorized keep their category. New ones will wait for you here.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep it</AlertDialogCancel>
+            <AlertDialogAction className="bg-destructive text-destructive-foreground hover:bg-destructive/90" onClick={() => { if (deletingRule) void changeRule(() => deleteRule(deletingRule.id), "The rule was not deleted"); }}>Delete rule</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      {editing ? (
         <NewTransactionSheet
-          isOpen={Boolean(editingTransaction)}
-          onOpenChange={(open) => { if (!open) setEditingTransaction(null); }}
-          transaction={editingTransaction}
+          isOpen
+          onOpenChange={(open) => { if (!open) setEditing(null); }}
+          transaction={editing}
           categories={categories}
           onTransactionUpdated={async (id, values) => {
-            const now = new Date().toISOString();
-            await updateTransaction(id, {
-              ...values,
-              date: calendarDateToLedgerDate(values.date),
-              ledgerDate: calendarDateToLedgerDate(values.date),
-              classificationLocked: true,
-              categorizationStatus: "manually-categorized",
-              categorizationSource: "manual",
-              categorizedAt: now,
-              reviewedAt: now,
-            });
-            toast({ title: "Transaction updated", description: "The bank transaction and its category allocations were saved." });
+            const date = calendarDateToLedgerDate(values.date);
+            await updateTransaction(id, { ...values, ...reviewedByHand(), date, ledgerDate: date });
+            toast({ title: "Transaction updated", description: values.description });
           }}
         />
       ) : null}
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2"><Sparkles className="h-5 w-5" /> Automatic categorization rules</CardTitle>
-          <CardDescription>Rules are evaluated by priority and specificity. A user-confirmed category is locked and always wins over Plaid or a later rule.</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-5">
-          <div className="grid gap-3 rounded-xl border p-4 md:grid-cols-2 lg:grid-cols-3">
-            <div className="space-y-1.5"><Label htmlFor="rule-name">Rule name</Label><Input id="rule-name" value={ruleName} onChange={(event) => setRuleName(event.target.value)} placeholder="Coffee shops" /></div>
-            <div className="space-y-1.5"><Label>Match field</Label><Select value={ruleMatchField} onValueChange={(value) => setRuleMatchField(value as "merchant" | "description")}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="merchant">Merchant</SelectItem><SelectItem value="description">Description</SelectItem></SelectContent></Select></div>
-            <div className="space-y-1.5"><Label>Match style</Label><Select value={ruleOperator} onValueChange={(value) => setRuleOperator(value as "contains" | "exact")}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="contains">Contains</SelectItem><SelectItem value="exact">Exact match</SelectItem></SelectContent></Select></div>
-            <div className="space-y-1.5"><Label htmlFor="merchant-text">Text to match</Label><Input id="merchant-text" value={merchantText} onChange={(event) => setMerchantText(event.target.value)} placeholder="STARBUCKS" /></div>
-            <div className="space-y-1.5"><Label>Transaction type</Label><Select value={ruleType} onValueChange={(value) => { setRuleType(value as "expense" | "income"); setRuleCategoryId(""); }}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="expense">Expense</SelectItem><SelectItem value="income">Income</SelectItem></SelectContent></Select></div>
-            <div className="space-y-1.5">
-              <Label>Assign category</Label>
-              <CategorySelector
-                categories={categories}
-                value={ruleCategoryId}
-                onValueChange={setRuleCategoryId}
-                type={ruleType}
-                disabled={categoriesLoading || Boolean(categoriesError)}
-                placeholder={categoriesLoading ? "Loading categories…" : `Search ${ruleType} categories`}
-              />
-              <p className="text-xs text-muted-foreground">The list follows the transaction type selected above.</p>
-            </div>
-            <div className="space-y-1.5"><Label>Account</Label><Select value={ruleAccountId} onValueChange={setRuleAccountId}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">Every account</SelectItem>{activeAccounts.map((account) => <SelectItem key={account.id} value={account.id}>{account.name}</SelectItem>)}</SelectContent></Select></div>
-            <div className="space-y-1.5"><Label>Assign envelope (optional)</Label><Select value={ruleEnvelopeId} onValueChange={setRuleEnvelopeId}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">No envelope</SelectItem>{activeEnvelopes.map((envelope) => <SelectItem key={envelope.id} value={envelope.id}>{envelope.name}</SelectItem>)}</SelectContent></Select></div>
-            <div className="space-y-1.5"><Label htmlFor="minimum-amount">Minimum amount</Label><Input id="minimum-amount" type="number" min="0" step="0.01" value={ruleMinimum} onChange={(event) => setRuleMinimum(event.target.value)} placeholder="Any" /></div>
-            <div className="space-y-1.5"><Label htmlFor="maximum-amount">Maximum amount</Label><Input id="maximum-amount" type="number" min="0" step="0.01" value={ruleMaximum} onChange={(event) => setRuleMaximum(event.target.value)} placeholder="Any" /></div>
-            <div className="space-y-1.5"><Label htmlFor="provider-category">Plaid detailed category (optional)</Label><Input id="provider-category" value={ruleProviderCategory} onChange={(event) => setRuleProviderCategory(event.target.value)} placeholder="FOOD_AND_DRINK_COFFEE" /></div>
-            <div className="space-y-1.5"><Label htmlFor="rule-priority">Priority</Label><Input id="rule-priority" type="number" value={rulePriority} onChange={(event) => setRulePriority(event.target.value)} /></div>
-            <label className="flex items-center justify-between gap-3 rounded-lg border p-3 lg:col-span-2"><span><span className="font-medium">Mark matches reviewed</span><span className="block text-sm text-muted-foreground">Turn this off to keep automatic matches in the review inbox.</span></span><Switch checked={ruleMarkReviewed} onCheckedChange={setRuleMarkReviewed} /></label>
-            <div className="md:col-span-2 lg:col-span-3"><Button onClick={createRule} disabled={saving || !ruleName.trim() || !merchantText.trim() || !ruleCategoryId}><Plus className="mr-2 h-4 w-4" /> Create and apply rule</Button></div>
-          </div>
-          <div className="space-y-2">
-            {rules.map((rule) => (
-              <div key={rule.id} className="flex flex-col gap-3 rounded-xl border p-3 sm:flex-row sm:items-center sm:justify-between">
-                <div><p className="font-medium">{rule.name}</p><p className="text-sm text-muted-foreground">{rule.conditions.merchantMatch ? `Merchant ${rule.conditions.merchantMatch.operator} “${rule.conditions.merchantMatch.value}”` : "Custom rule"} → {rule.actions.categoryName}</p></div>
-                <div className="flex items-center gap-3"><Switch checked={rule.enabled} aria-label={`${rule.enabled ? "Disable" : "Enable"} ${rule.name}`} onCheckedChange={(enabled) => void updateRule(rule.id, { enabled })} /><Button variant="ghost" size="icon" aria-label={`Delete ${rule.name}`} onClick={() => void deleteRule(rule.id)}><Trash2 className="h-4 w-4" /></Button></div>
-              </div>
-            ))}
-            {rules.length === 0 ? <p className="text-sm text-muted-foreground">No rules yet. Create one above or categorize transactions manually.</p> : null}
-          </div>
-        </CardContent>
-      </Card>
     </div>
   );
 }

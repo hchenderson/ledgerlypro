@@ -25,6 +25,8 @@ export function distributeAnnualMinor(annualMinor: number): number[] {
 }
 
 export function budgetAnnualMinor(budget: Budget): number {
+  // A budget for one month is its whole year, whatever else was stored with it.
+  if (budget.period === "monthly" && budget.month !== undefined) return moneyMinor(budget);
   if (budget.annualAmountMinor !== undefined) return budget.annualAmountMinor;
   if (budget.period === "yearly") return moneyMinor(budget);
   if (budget.month !== undefined) return moneyMinor(budget);
@@ -39,8 +41,15 @@ export function budgetMonthlyMinor(budget: Budget, month: number): number {
     return distributeAnnualMinor(budgetAnnualMinor(budget))[month - 1];
   }
   if (budget.month !== undefined && budget.month !== month) return 0;
-  if (budget.month !== undefined) return moneyMinor(budget);
-  return moneyMinor(budget);
+  const amount = moneyMinor(budget);
+  if (budget.month !== undefined) return amount;
+  // A yearly allocation kept as monthly: share its cents so the months add up to the year.
+  const annual = budgetAnnualMinor(budget);
+  if (annual !== amount * 12) {
+    const months = distributeAnnualMinor(annual);
+    if (months.includes(amount)) return months[month - 1];
+  }
+  return amount;
 }
 
 export function budgetViewMinor(
@@ -133,4 +142,62 @@ export function convertBudgetBasisMinor(
     amountMinor: distributeAnnualMinor(annual)[0],
     annualAmountMinor: annual,
   };
+}
+
+/** A budget being edited. `annualMinor` is the allocation; `amountMinor` only shows it for the period. */
+export type BudgetDraft = {
+  saved?: Budget;
+  amountMinor: number;
+  period: BudgetViewBasis;
+  annualMinor: number;
+};
+
+export function startBudgetDraft(saved: Budget): BudgetDraft {
+  return { saved, amountMinor: moneyMinor(saved), period: saved.period, annualMinor: budgetAnnualMinor(saved) };
+}
+
+const isOneMonth = (budget?: Budget) => budget?.period === "monthly" && budget.month !== undefined;
+
+/** Typing an amount is the only thing that changes the allocation. */
+export function typeBudgetDraftAmount(draft: BudgetDraft, amountMinor: number): BudgetDraft {
+  const { saved } = draft;
+  if (saved && draft.period === saved.period && amountMinor === moneyMinor(saved)
+    && convertBudgetBasisMinor(0, "yearly", saved.period, budgetAnnualMinor(saved)).amountMinor === amountMinor) {
+    return startBudgetDraft(saved);
+  }
+  const annualMinor = draft.period === "yearly" || isOneMonth(draft.saved) ? amountMinor : amountMinor * 12;
+  return { ...draft, amountMinor, annualMinor };
+}
+
+/** Switching the period shows the same allocation another way, so any number of switches is lossless. */
+export function switchBudgetDraftPeriod(draft: BudgetDraft, period: BudgetViewBasis): BudgetDraft {
+  if (period === draft.period) return draft;
+  const { saved, annualMinor } = draft;
+  if (saved && period === saved.period && annualMinor === budgetAnnualMinor(saved)) {
+    return { ...draft, period, amountMinor: moneyMinor(saved) };
+  }
+  if (isOneMonth(saved)) return { ...draft, period, amountMinor: annualMinor };
+  return { ...draft, period, amountMinor: convertBudgetBasisMinor(draft.amountMinor, draft.period, period, annualMinor).amountMinor };
+}
+
+/**
+ * The money fields to save for an edited budget, or null when neither the
+ * amount nor the period changed. The annual figure is kept only when the amount
+ * really is that allocation shown for the period; otherwise the amount wins.
+ */
+export function budgetUpdateMoneyFields(
+  current: Budget,
+  next: { amountMinor: number; period: BudgetViewBasis; month?: number; annualAmountMinor?: number },
+) {
+  if (next.period === current.period && next.month === current.month && next.amountMinor === moneyMinor(current)
+    && (next.annualAmountMinor === undefined || next.annualAmountMinor === budgetAnnualMinor(current))) {
+    return null;
+  }
+  const month = next.period === "yearly" ? undefined : next.month;
+  const shows = (annual: number) => next.period === "yearly"
+    ? annual === next.amountMinor
+    : distributeAnnualMinor(annual)[0] === next.amountMinor;
+  const candidates = [next.annualAmountMinor, next.period === current.period ? undefined : budgetAnnualMinor(current)];
+  const annual = candidates.find((value) => value !== undefined && shows(value));
+  return canonicalBudgetAllocationFields(next.amountMinor, next.period, month, annual);
 }

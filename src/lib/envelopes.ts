@@ -3,6 +3,7 @@ import { endOfDay, startOfDay } from "date-fns";
 import {
   calculateAccountBalance,
   isRecurringExpectationTransaction,
+  type TransferInput,
 } from "@/lib/accounts";
 import { isTransactionFinalized } from "@/lib/categorization";
 import type {
@@ -374,4 +375,58 @@ export function envelopeEventsForTransfer({
         },
       ]
     : [];
+}
+
+/** Fills in both accounts and the description for a move between an envelope and the main account. */
+export function envelopeTransferValues({
+  purpose,
+  envelope,
+  related,
+  primaryAccountId,
+  amount,
+}: {
+  purpose: TransferPurpose;
+  envelope?: Envelope;
+  related?: Envelope;
+  primaryAccountId?: string | null;
+  amount?: number;
+}): Partial<TransferInput> | undefined {
+  if (!primaryAccountId || !envelope?.backingAccountId) return undefined;
+  const fromMain = purpose === "fund-envelope" || purpose === "return-unused";
+  const descriptions: Partial<Record<TransferPurpose, string>> = {
+    "fund-envelope": `Fund ${envelope.name}`,
+    "release-to-spend": `Release ${envelope.name} money to spend`,
+    "return-unused": `Return unused ${envelope.name} money`,
+    unassign: `Unassign money from ${envelope.name}`,
+  };
+  return {
+    purpose,
+    envelopeId: envelope.id,
+    ...(related ? { relatedEnvelopeId: related.id } : {}),
+    sourceAccountId: fromMain ? primaryAccountId : envelope.backingAccountId,
+    destinationAccountId: fromMain
+      ? envelope.backingAccountId
+      : purpose === "reallocate" && related?.backingAccountId
+        ? related.backingAccountId
+        : primaryAccountId,
+    description:
+      descriptions[purpose] ??
+      `Move money from ${envelope.name} to ${related?.name ?? "another envelope"}`,
+    ...(amount && amount > 0 ? { amount } : {}),
+  };
+}
+
+/** What an envelope's own funding plan suggests now. It is only ever a suggestion. */
+export function suggestedEnvelopeFunding(
+  { envelope, targetGap }: Pick<EnvelopeSummary, "envelope" | "targetGap">,
+  latestPaycheck?: number,
+): number {
+  const limit = targetGap || Number.POSITIVE_INFINITY;
+  if (envelope.fundingFrequency === "paycheck" && latestPaycheck) {
+    return cents(Math.min(limit, Math.abs(latestPaycheck) * ((envelope.paycheckPercentage ?? 0) / 100)));
+  }
+  if (envelope.fundingFrequency === "monthly") {
+    return cents(Math.min(limit, envelope.fundingAmount ?? targetGap));
+  }
+  return envelope.fundingFrequency === "target-date" ? cents(targetGap) : 0;
 }

@@ -71,9 +71,9 @@ export function LedgerlyBrand({
       />
       <span
         className={cn(
-          "font-headline text-xl font-bold tracking-[-0.035em]",
+          "text-lg font-semibold",
           stacked ? "flex flex-col leading-[0.9]" : "leading-none",
-          inverse ? "text-white" : "text-[#293A5E] dark:text-white"
+          inverse ? "text-white" : "text-foreground"
         )}
       >
         <span>Ledgerly</span>{" "}

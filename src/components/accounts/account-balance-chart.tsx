@@ -42,7 +42,7 @@ export function AccountBalanceChart({
 }) {
   return (
     <div
-      className="h-72 w-full"
+      className="h-56 w-full"
       role="img"
       aria-label={`${accountName} running balance chart for ${activeYear}`}
     >
@@ -51,13 +51,13 @@ export function AccountBalanceChart({
           data={data}
           margin={{
             top: 8,
-            right: 12,
+            right: 24,
             bottom: 0,
             left: 0,
           }}
           accessibilityLayer
         >
-          <CartesianGrid strokeDasharray="3 3" />
+          <CartesianGrid vertical={false} stroke="hsl(var(--border))" />
           <XAxis
             dataKey="label"
             minTickGap={34}
@@ -87,15 +87,16 @@ export function AccountBalanceChart({
             contentStyle={{
               backgroundColor: "hsl(var(--background))",
               border: "1px solid hsl(var(--border))",
-              borderRadius: "0.75rem",
+              borderRadius: "3px",
             }}
           />
           <Line
-            type="monotone"
+            type="linear"
             dataKey="balance"
             name={isLiability ? "Amount owed" : "Balance"}
             stroke="hsl(var(--primary))"
-            strokeWidth={2.5}
+            strokeWidth={2}
+            isAnimationActive={false}
             dot={false}
             activeDot={{ r: 5 }}
           />

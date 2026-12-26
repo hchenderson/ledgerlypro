@@ -86,19 +86,25 @@ export type ReportMetricId =
   | "ending-balance"
   | "budget-variance";
 
+/** The order a new report is read in. Saved views keep the order they were saved with. */
 export const DEFAULT_REPORT_SECTIONS: ReportSectionId[] = [
   "summary",
-  "cash-flow",
   "insights",
   "category-breakdown",
-  "category-movement",
+  "cash-flow",
   "budgets",
   "balances",
   "transfers",
   "goals",
   "envelopes",
   "transactions",
+  "category-movement",
 ];
+
+/** Income and expenses already show the comparison, so the ranked list of changes is opt-in. */
+export const DEFAULT_VISIBLE_REPORT_SECTIONS = DEFAULT_REPORT_SECTIONS.filter(
+  (section) => section !== "category-movement",
+);
 
 export const DEFAULT_REPORT_METRICS: ReportMetricId[] = [
   "income",
@@ -217,6 +223,8 @@ export interface ReportBudgetSummary {
 export type HierarchicalReportBudgetRow = ReportBudgetRow & {
   depth: number;
   hasChildren: boolean;
+  /** The full category path. `categoryName` is only the last part of it. */
+  path: string;
   parentKey?: string;
   calculatedParent?: boolean;
 };
@@ -246,8 +254,10 @@ export function buildHierarchicalReportBudgetRows(
   const flatten = (node: Node): HierarchicalReportBudgetRow[] => {
     const direct = node.direct;
     const childRows = node.children.flatMap(flatten);
-    const childBudget = childRows.reduce((sum, row) => sum + row.budget, 0);
-    const childActual = childRows.reduce((sum, row) => sum + row.actual, 0);
+    // Only the lines directly below: theirs already include everything under them.
+    const directChildren = childRows.filter((row) => row.parentKey === node.key);
+    const childBudget = directChildren.reduce((sum, row) => sum + row.budget, 0);
+    const childActual = directChildren.reduce((sum, row) => sum + row.actual, 0);
     const budget = direct?.budget ?? childBudget;
     const actual = direct?.subtreeActual ?? direct?.actual ?? childActual;
     const row: HierarchicalReportBudgetRow = {
@@ -258,7 +268,9 @@ export function buildHierarchicalReportBudgetRows(
       subtreeActual: direct?.subtreeActual ?? actual,
       remaining: budget - actual,
       percentUsed: budget > 0 ? (actual / budget) * 100 : 0,
-      projected: direct?.projected ?? childRows.reduce((sum, item) => sum + item.projected, 0),
+      // A budget's own projection covers only the spending no line below it took.
+      projected: (direct?.projected ?? 0) + directChildren.reduce((sum, item) => sum + item.projected, 0),
+      path: node.key,
       depth: node.depth,
       hasChildren: node.children.length > 0,
       parentKey: node.parentKey,
@@ -268,7 +280,7 @@ export function buildHierarchicalReportBudgetRows(
   };
   const result = roots.flatMap(flatten);
   const unbudgeted = rows.find((row) => row.isUnbudgeted);
-  return unbudgeted ? [...result, { ...unbudgeted, depth: 0, hasChildren: false }] : result;
+  return unbudgeted ? [...result, { ...unbudgeted, path: unbudgeted.categoryName, depth: 0, hasChildren: false }] : result;
 }
 
 export interface ReportAnalytics {
@@ -512,6 +524,21 @@ export function computeReportAnalytics(
       ),
     },
   };
+}
+
+/** Adds the periods with no activity, so a chart's time axis is evenly spaced. */
+export function fillReportPeriods(
+  periods: ReportPeriodPoint[],
+  range: FinancialDateRange,
+  granularity: ReportGranularity,
+): ReportPeriodPoint[] {
+  const byKey = new Map(periods.map((point) => [point.key, point]));
+  for (const day of eachDayOfInterval({ start: startOfDay(range.from), end: startOfDay(range.to) })) {
+    const boundary = periodBoundary(day, granularity);
+    const key = boundary.toISOString();
+    if (!byKey.has(key)) byKey.set(key, { key, name: periodLabel(boundary, granularity), income: 0, expense: 0, net: 0 });
+  }
+  return [...byKey.values()].sort((left, right) => left.key.localeCompare(right.key));
 }
 
 export function buildReportComparisonRange(
@@ -899,7 +926,7 @@ export function buildReportInsights(
   if (comparison) {
     const netChange = current.summary.net - comparison.summary.net;
     insights.push(
-      `Net cash flow is ${Math.abs(netChange).toLocaleString("en-US", { style: "currency", currency: "USD" })} ${netChange >= 0 ? "ahead of" : "behind"} the comparison period.`,
+      `Net cash flow was ${Math.abs(netChange).toLocaleString("en-US", { style: "currency", currency: "USD" })} ${netChange >= 0 ? "more" : "less"} than in the comparison period.`,
     );
     const expenseChange = percentChange(
       current.summary.expenses,
@@ -907,25 +934,29 @@ export function buildReportInsights(
     );
     if (expenseChange !== null) {
       insights.push(
-        `Expenses are ${Math.abs(expenseChange).toFixed(1)}% ${expenseChange <= 0 ? "lower" : "higher"} than the comparison period.`,
+        Math.abs(expenseChange) < 0.05
+          ? "Expenses were about the same."
+          : `Expenses ${expenseChange <= 0 ? "fell" : "rose"} ${Math.abs(expenseChange).toFixed(1)}%.`,
       );
     }
     const mover = expenseMovement[0];
     if (mover) {
       insights.push(
-        `${mover.category} is the largest spending change at ${Math.abs(mover.change).toLocaleString("en-US", { style: "currency", currency: "USD" })} ${mover.change >= 0 ? "higher" : "lower"}.`,
+        `The biggest change in spending was ${mover.category}, ${mover.change >= 0 ? "up" : "down"} ${Math.abs(mover.change).toLocaleString("en-US", { style: "currency", currency: "USD" })}.`,
       );
     }
   }
   if (current.summary.income > 0) {
     insights.push(
-      `The savings rate for this period is ${current.summary.savingsRate.toFixed(1)}%.`,
+      current.summary.net >= 0
+        ? `After expenses, ${current.summary.savingsRate.toFixed(1)}% of income was left.`
+        : "Expenses were more than income.",
     );
   }
-  const overBudget = budgets.rows.filter((row) => row.actual > row.budget);
+  const overBudget = budgets.rows.filter((row) => !row.isUnbudgeted && row.actual > row.budget);
   if (overBudget.length > 0) {
     insights.push(
-      `${overBudget.length} budget categor${overBudget.length === 1 ? "y is" : "ies are"} over the prorated target for this period.`,
+      `${overBudget.length} ${overBudget.length === 1 ? "budget is" : "budgets are"} over for this period.`,
     );
   }
   return insights.slice(0, 5);

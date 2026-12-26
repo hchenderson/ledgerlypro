@@ -10,8 +10,8 @@ export type ReportVisualizations = Record<ReportVisualizationId, ReportVisualiza
 
 export const DEFAULT_REPORT_VISUALIZATIONS: ReportVisualizations = {
   "cash-flow": { type: "columns", showLegend: true },
-  "income-breakdown": { type: "donut", showLegend: true },
-  "expense-breakdown": { type: "donut", showLegend: true },
+  "income-breakdown": { type: "columns", showLegend: true },
+  "expense-breakdown": { type: "columns", showLegend: true },
 };
 
 export function normalizeReportVisualizations(value: unknown): ReportVisualizations {

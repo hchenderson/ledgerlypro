@@ -38,7 +38,7 @@ export function AccountSwitcher() {
       <DropdownMenuTrigger asChild>
         <Button
           variant="outline"
-          className="h-11 w-11 shrink-0 px-0 md:h-10 lg:w-auto lg:max-w-44 lg:px-3"
+          className="h-11 w-11 shrink-0 px-0 md:h-9 md:w-9 lg:w-auto lg:max-w-44 lg:px-3"
           aria-label={`Filter by account. Currently ${selectedLabel}`}
           disabled={loading}
         >

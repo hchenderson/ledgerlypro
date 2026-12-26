@@ -12,6 +12,7 @@ export interface PlaidAccountMapping {
   action: "create" | "existing" | "ignore";
   accountId?: string;
   role?: AccountRole;
+  startDate?: string;
 }
 
 interface PlaidConfig {

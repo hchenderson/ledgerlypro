@@ -109,6 +109,37 @@ connections that have not synced recently.
 9. Confirm Accounts shows cached institution balances and a balance timestamp.
 10. Test Link update mode and both disconnect options with test-only data.
 
+### Start date and possible duplicates
+
+- Linking a bank account to one already kept in Ledgerly needs a first day to import. The
+  window suggests the day of the newest entry. Earlier bank entries are not imported, and
+  cannot be fetched later without disconnecting and connecting again.
+- A new bank entry with the same account, amount and direction as an entry already in the
+  books, within three days, is held on Needs a category. It counts nowhere until the owner
+  chooses Add it. Held entries are in `categorizationAudit/duplicate-{transactionId}`.
+- Test in Sandbox with a separate Ledgerly login, never with real books.
+
+## 8. Claude categorizing (off by default)
+
+After each sync, posted entries that no rule matched can be sent to Claude. When it is sure,
+it files the entry. When it is not, or the entry looks like a transfer or a refund, the entry
+stays in Needs a category with a suggestion.
+
+- It never changes an entry the owner categorized, split or linked, or one a rule set.
+  A rule applied later replaces Claude's category.
+- Sent for each entry: merchant, bank text with long numbers and emails masked, amount,
+  date, direction, the bank's own category, the owner's category names, and how the owner
+  filed the same merchants before. Names in the bank text are not masked.
+- Not sent: account names or numbers, balances, budgets, or the owner's identity.
+
+To turn it on, only after the owner agrees to that:
+
+1. Publish `firestore.rules` first. Editing an entry Claude filed can be refused without it.
+2. Create the `ANTHROPIC_API_KEY` secret and add it to `apphosting.yaml`.
+3. Add `CLAUDE_CATEGORIZATION_OWNER_UIDS` with the owner's Firebase user ID. Nobody else's
+   entries are sent.
+4. Update the privacy page, which today names only Google's Gemini for AI features.
+
 ## Information to send back to Codex
 
 Do not send secret values. Send only:

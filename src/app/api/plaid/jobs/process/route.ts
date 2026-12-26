@@ -2,12 +2,15 @@ import { NextResponse } from "next/server";
 import { FieldPath, FieldValue, Timestamp } from "firebase-admin/firestore";
 
 import { adminDb } from "@/lib/firebaseAdmin";
+import { categorizeWithClaude } from "@/lib/claude-categorization-server";
 import { syncPlaidItem } from "@/lib/plaid-sync";
 import { logServerEvent, requestLogContext } from "@/lib/server-logger";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
 
+/** Claude runs after every job is settled, inside what is left of the request. */
+const CLAUDE_CUTOFF_MS = 240_000;
 const JOB_LEASE_MS = 5 * 60 * 1000;
 const COMPLETE_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const FAILED_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
@@ -47,6 +50,7 @@ async function claimJob(reference: FirebaseFirestore.DocumentReference) {
 
 async function processWebhookJobs(
   outcomes: Array<{ id: string; status: string; error?: string }>,
+  syncedOwners: Set<string>,
 ) {
   if (!adminDb) return;
   const [queued, running] = await Promise.all([
@@ -65,6 +69,7 @@ async function processWebhookJobs(
         plaidItemId: claimed.plaidItemId,
         reason: "webhook",
       });
+      syncedOwners.add(claimed.uid);
       const completedAt = new Date().toISOString();
       await job.ref.set(
         {
@@ -119,6 +124,7 @@ async function scheduledOwnerPage() {
 
 async function processScheduledItems(
   outcomes: Array<{ id: string; status: string; error?: string }>,
+  syncedOwners: Set<string>,
 ) {
   if (!adminDb) return;
   const { documents: owners, cursorReference } = await scheduledOwnerPage();
@@ -141,6 +147,7 @@ async function processScheduledItems(
         ) return;
         try {
           await syncPlaidItem({ uid, plaidItemId: owner.id, reason: "scheduled" });
+          syncedOwners.add(uid);
           outcomes.push({ id: `scheduled:${owner.id}`, status: "complete" });
         } catch (error) {
           outcomes.push({
@@ -170,11 +177,14 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
   try {
+    const startedAt = Date.now();
     const outcomes: Array<{ id: string; status: string; error?: string }> = [];
-    await processWebhookJobs(outcomes);
+    const syncedOwners = new Set<string>();
+    await processWebhookJobs(outcomes, syncedOwners);
     if (new URL(request.url).searchParams.get("scheduled") === "1") {
-      await processScheduledItems(outcomes);
+      await processScheduledItems(outcomes, syncedOwners);
     }
+    for (const uid of syncedOwners) await categorizeWithClaude(uid, startedAt + CLAUDE_CUTOFF_MS);
     logServerEvent("info", "plaid.jobs.complete", {
       ...context,
       processed: outcomes.length,

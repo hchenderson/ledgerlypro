@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   BUDGET_IMPORT_EXAMPLE,
   budgetImportDocumentId,
+  editBudgetImportAmount,
   expandMonthlyMatrixRows,
   exportBudgetsCsv,
   parseBudgetRows,
@@ -159,5 +160,47 @@ describe("budget CSV import", () => {
     }, 2027);
     expect(details.find((budget) => budget.id === "jan")?.spent).toBe(100);
     expect(details.find((budget) => budget.id === "feb")?.spent).toBe(200);
+  });
+
+  const yearly = (category: string, amount: string, extra: Record<string, string> = {}) =>
+    ({ "Category Path": category, Amount: amount, Period: "Annual", Year: "2027", ...extra });
+
+  it("keeps one bad month from affecting the others, and fixes only that month", () => {
+    const mapping = suggestBudgetColumnMapping(["Category", "Year", "January", "February"]);
+    const defaults = { period: "monthly" as const };
+    const rows = expandMonthlyMatrixRows([{ Category: "Electricity", Year: "2027", January: "abc", February: "550.00" }], mapping, defaults, categories);
+    expect(rows.map((row) => Boolean(row.error))).toEqual([true, false]);
+    const fixed = editBudgetImportAmount(rows[0], "500", mapping, defaults, categories);
+    expect(fixed).toMatchObject({ month: 1, amountMinor: 50_000, categoryId: "electricity", rowNumber: 2 });
+    expect(fixed.error).toBeUndefined();
+    expect(editBudgetImportAmount(fixed, "", mapping, defaults, categories)).toMatchObject({ month: 1, error: expect.any(String) });
+  });
+
+  it("asks how a parent relates to its lines and leaves it out of the total until answered", () => {
+    const rows = parseBudgetRows([
+      yearly("01 Building > Utilities", "23000"),
+      yearly("01 Building > Utilities > Electricity", "12000"),
+    ], baseMapping, {}, categories);
+    const open = planBudgetImport(rows, [], "create-and-update", categories);
+    expect(open.rows.map((row) => Boolean(row.needsParentChoice))).toEqual([true, false]);
+    expect(open.totals.consolidatedProposedMinor).toBe(1_200_000);
+    const answer = (allocationBehavior: "limit" | "additive") => planBudgetImport(
+      [{ ...rows[0], allocationType: "subtotal", allocationBehavior }, rows[1]], [], "create-and-update", categories,
+    ).totals.consolidatedProposedMinor;
+    expect(answer("limit")).toBe(2_300_000);
+    expect(answer("additive")).toBe(3_500_000);
+  });
+
+  it("treats a changed parent setting as an update even when the amount matches", () => {
+    const rows = parseBudgetRows([yearly("01 Building > Utilities", "1200")], baseMapping, {}, categories);
+    const existing: Budget = { id: "b", categoryId: "utilities", amount: 1200, amountMinor: 120_000, period: "yearly", year: 2027, isFavorite: true };
+    expect(planBudgetImport(rows, [existing], "create-and-update", categories).rows[0].status).toBe("unchanged");
+    const [changed] = planBudgetImport([{ ...rows[0], allocationBehavior: "additive" }], [existing], "create-and-update", categories).rows;
+    expect(changed).toMatchObject({ status: "update", budget: { isFavorite: true, allocationBehavior: "additive" } });
+  });
+
+  it("never suggests one column for two fields", () => {
+    const mapping = suggestBudgetColumnMapping(["Category Path", "Amount", "Period", "Year"]);
+    expect(mapping).toMatchObject({ categoryPath: "Category Path", category: "", subcategory: "", amount: "Amount" });
   });
 });

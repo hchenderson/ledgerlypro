@@ -28,6 +28,8 @@ env:
     secret: BUDGET_PORTAL_PIN_PEPPER
   - variable: RESEND_API_KEY
     secret: RESEND_API_KEY
+  # Claude categorizing stays off until ANTHROPIC_API_KEY (a secret) and
+  # CLAUDE_CATEGORIZATION_OWNER_UIDS are added here. See PLAID_SETUP_CHECKLIST.md.
   - variable: PLAID_CLIENT_ID
     secret: PLAID_CLIENT_ID
   - variable: PLAID_SECRET

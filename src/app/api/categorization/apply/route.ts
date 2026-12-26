@@ -28,7 +28,9 @@ export async function POST(request: Request) {
     const updates: Array<{ transaction: Transaction; document: (typeof transactionsSnapshot.docs)[number] }> = [];
     for (const document of transactionsSnapshot.docs) {
       const transaction = { ...document.data(), id: document.id } as Transaction;
-      if (!isTransactionReviewable(transaction) || transaction.classificationLocked || transaction.type === "transfer") continue;
+      // The owner's rules outrank a category Claude chose.
+      const setByClaude = transaction.categorizationSource === "claude" && !transaction.providerRemovedAt && transaction.postingStatus !== "removed";
+      if (!(isTransactionReviewable(transaction) || setByClaude) || transaction.classificationLocked || transaction.type === "transfer") continue;
       const result = categorizeTransaction(transaction, rules);
       if (result.source !== "rule") continue;
       updates.push({

@@ -26,6 +26,17 @@ service cloud.firestore {
       return value is string && value.size() >= 10 && value.size() <= 64;
     }
 
+    // Allow only a sub-micro-cent representation error around the integer-cent
+    // value. This admits IEEE-754 artifacts such as 312.28 * 100 =
+    // 31227.999999999996, while rejecting real fractional cents such as 1.005.
+    // That error grows with the amount and passes the tolerance from about
+    // $268 million, so the exact value the client stores (cents / 100) is
+    // accepted at any size. Never compare with int(amount * 100).
+    function centsMatch(amount, minor) {
+      return (amount * 100 >= minor - 0.000001 && amount * 100 <= minor + 0.000001)
+        || amount == minor / 100.0;
+    }
+
     function validUnsignedMoney(data) {
       return data.amount is number
         && data.amount >= 0
@@ -34,12 +45,7 @@ service cloud.firestore {
           || (data.amountMinor is int
             && data.amountMinor >= 0
             && data.amountMinor <= 9000000000000
-            // Allow only a sub-micro-cent representation error around the
-            // integer-cent value. This admits IEEE-754 artifacts such as
-            // 312.28 * 100 = 31227.999999999996, while rejecting real
-            // fractional cents such as 1.005.
-            && data.amount * 100 >= data.amountMinor - 0.000001
-            && data.amount * 100 <= data.amountMinor + 0.000001))
+            && centsMatch(data.amount, data.amountMinor)))
         && (!data.keys().hasAny(['currency']) || data.currency == 'USD');
     }
 
@@ -51,8 +57,7 @@ service cloud.firestore {
           || (data.amountMinor is int
             && data.amountMinor >= -9000000000000
             && data.amountMinor <= 9000000000000
-            && data.amount * 100 >= data.amountMinor - 0.000001
-            && data.amount * 100 <= data.amountMinor + 0.000001))
+            && centsMatch(data.amount, data.amountMinor)))
         && (!data.keys().hasAny(['currency']) || data.currency == 'USD');
     }
 
@@ -134,7 +139,7 @@ service cloud.firestore {
           ])
         && (!data.keys().hasAny(['categorizationSource'])
           || data.categorizationSource in [
-            'manual', 'rule', 'plaid', 'uncategorized'
+            'manual', 'rule', 'claude', 'plaid', 'uncategorized'
           ]);
     }
 
@@ -258,7 +263,9 @@ service cloud.firestore {
         && data.openingBalance <= 90000000000
         && (!data.keys().hasAny(['openingBalanceMinor'])
           || (data.openingBalanceMinor is int
-            && data.openingBalanceMinor == int(data.openingBalance * 100)))
+            && data.openingBalanceMinor >= -9000000000000
+            && data.openingBalanceMinor <= 9000000000000
+            && centsMatch(data.openingBalance, data.openingBalanceMinor)))
         && (!data.keys().hasAny(['role'])
           || data.role in ['operating', 'envelope', 'debt', 'standard']);
     }

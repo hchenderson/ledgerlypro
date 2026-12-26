@@ -1,15 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { format, parseISO } from "date-fns";
-import { AlertCircle, Check, Link2Off, Loader2, SkipForward, X } from "lucide-react";
+import { format } from "date-fns";
 
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useAuth } from "@/hooks/use-auth";
 import { authenticatedFetch } from "@/lib/authenticated-fetch";
+import { formatMoney } from "@/lib/format-money";
 import type { RecurringMatchCandidate } from "@/lib/recurring-reconciliation";
 import type { RecurringOccurrence } from "@/types";
 
@@ -41,10 +38,8 @@ type ReviewResponse = {
   };
 };
 
-const currency = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-});
+/** Due and posted dates are calendar days, so they are read without a time zone. */
+const ledgerDay = (value: string) => new Date(`${value.slice(0, 10)}T12:00:00`);
 
 export function RecurringReconciliationReview() {
   const { user } = useAuth();
@@ -60,10 +55,10 @@ export function RecurringReconciliationReview() {
     try {
       const response = await authenticatedFetch(user, "/api/recurring/reconcile");
       const body = (await response.json()) as ReviewResponse & { error?: string };
-      if (!response.ok) throw new Error(body.error ?? "Unable to load reconciliation review.");
+      if (!response.ok) throw new Error(body.error ?? "The matches could not be loaded.");
       setData(body);
     } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : "Unable to load reconciliation review.");
+      setError(loadError instanceof Error ? loadError.message : "The matches could not be loaded.");
     } finally {
       setLoading(false);
     }
@@ -96,10 +91,10 @@ export function RecurringReconciliationReview() {
         }),
       });
       const body = (await response.json()) as { error?: string };
-      if (!response.ok) throw new Error(body.error ?? "Reconciliation action failed.");
+      if (!response.ok) throw new Error(body.error ?? "That change could not be saved.");
       await load();
     } catch (actionError) {
-      setError(actionError instanceof Error ? actionError.message : "Reconciliation action failed.");
+      setError(actionError instanceof Error ? actionError.message : "That change could not be saved.");
     } finally {
       setWorkingKey(null);
     }
@@ -123,139 +118,77 @@ export function RecurringReconciliationReview() {
     (occurrence) => occurrence.status === "exception",
   );
 
+  const legacy = data?.migration.compatibleLegacyOccurrences ?? 0;
+  const unclear = data?.migration.prefixOnlyRecordsRequiringReview.length ?? 0;
+
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <Check className="h-5 w-5" /> Reconcile recurring activity
-        </CardTitle>
-        <CardDescription>
-          Suggestions require confirmation. A confirmed bank transaction replaces that occurrence&apos;s remaining forecast amount.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {error ? (
-          <Alert variant="destructive">
-            <AlertCircle className="h-4 w-4" />
-            <AlertTitle>Reconciliation needs attention</AlertTitle>
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
-        ) : null}
-        {loading ? (
-          <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Loader2 className="h-4 w-4 animate-spin" /> Checking occurrences and posted transactions…
-          </div>
-        ) : null}
+    <section aria-labelledby="recurring-matches" className="space-y-3">
+      <div>
+        <h2 id="recurring-matches" className="font-semibold">Matches to confirm{reviewCandidates.length ? ` (${reviewCandidates.length})` : ""}</h2>
+        <p className="mt-1 text-sm text-muted-foreground">Confirming a match tells the forecast that this payment has already happened.</p>
+      </div>
+      {error ? <p role="alert" className="border-l-2 border-destructive pl-3 text-destructive">{error}</p> : null}
+      {exceptions.map((occurrence) => (
+        <p key={occurrence.id} className="border-l-2 border-warning pl-3">
+          {occurrence.description} is back in the forecast with {formatMoney(occurrence.remainingAmount)} still expected. {occurrence.exceptionReason ?? "The transaction it was linked to can no longer be used."}
+        </p>
+      ))}
+      {loading && !data ? <p role="status" className="text-muted-foreground">Checking posted transactions…</p> : null}
+      {!loading && !error && reviewCandidates.length === 0 && exceptions.length === 0 ? <p className="border-y border-rule py-5 text-muted-foreground">Nothing to confirm.</p> : null}
 
-        {!loading && reviewCandidates.length === 0 && exceptions.length === 0 ? (
-          <div className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">
-            No recurring matches need review right now.
-          </div>
-        ) : null}
-
-        {reviewCandidates.map((candidate) => {
-          const occurrence = occurrenceById.get(candidate.occurrenceId);
-          const transaction = transactionById.get(candidate.transactionId);
-          if (!occurrence || !transaction) return null;
-          const confirmKey = `confirm:${occurrence.id}:${transaction.id}`;
-          const dismissKey = `dismiss:${occurrence.id}:${transaction.id}`;
-          return (
-            <div key={`${occurrence.id}:${transaction.id}`} className="space-y-3 rounded-lg border p-4">
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p className="font-medium">{occurrence.description}</p>
-                    {candidate.ambiguous ? <Badge variant="destructive">Multiple candidates</Badge> : <Badge variant="secondary">Suggested</Badge>}
-                    {occurrence.status === "partially-fulfilled" ? <Badge variant="outline">Partial</Badge> : null}
-                  </div>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    Due {format(parseISO(occurrence.originalDueDate), "MMM d, yyyy")} • expected {currency.format(occurrence.expectedAmount)} • remaining {currency.format(occurrence.remainingAmount)}
+      {reviewCandidates.length > 0 ? (
+        <ul className="border-t border-rule">
+          {reviewCandidates.map((candidate) => {
+            const occurrence = occurrenceById.get(candidate.occurrenceId);
+            const transaction = transactionById.get(candidate.transactionId);
+            if (!occurrence || !transaction) return null;
+            const key = `${occurrence.id}:${transaction.id}`;
+            return (
+              <li key={key} className="flex flex-col gap-2 border-b py-3 lg:flex-row lg:items-center lg:justify-between lg:gap-6">
+                <div className="min-w-0">
+                  <p>
+                    <span className="font-medium">{occurrence.description}</span>, {formatMoney(occurrence.expectedAmount)} due {format(ledgerDay(occurrence.originalDueDate), "MMM d, yyyy")}
+                    {occurrence.status === "partially-fulfilled" ? `, ${formatMoney(occurrence.remainingAmount)} still expected` : ""}
                   </p>
-                  <p className="mt-2 text-sm">
-                    {transaction.merchantName ?? transaction.description} posted {format(parseISO(transaction.date), "MMM d")} for {currency.format(transaction.amount)}
+                  <p>{transaction.merchantName ?? transaction.description}, {formatMoney(transaction.amount)} posted {format(ledgerDay(transaction.date), "MMM d")}</p>
+                  <p className="text-sm text-muted-foreground">
+                    {candidate.ambiguous ? <span className="text-destructive">More than one transaction could match. </span> : null}
+                    {candidate.reasons.join("; ")}.
                   </p>
-                  <p className="mt-1 text-xs text-muted-foreground">Why: {candidate.reasons.join("; ")}.</p>
                 </div>
-                <div className="flex flex-col gap-2 sm:w-auto sm:flex-row">
-                  <Button
-                    size="sm"
-                    onClick={() => void transact("confirm", occurrence, transaction.id)}
-                    disabled={workingKey !== null}
-                  >
-                    {workingKey === confirmKey ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
-                    Confirm
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => void transact("dismiss", occurrence, transaction.id)}
-                    disabled={workingKey !== null}
-                  >
-                    {workingKey === dismissKey ? <Loader2 className="h-4 w-4 animate-spin" /> : <X className="h-4 w-4" />}
-                    Not a match
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => void transact("skip", occurrence)}
-                    disabled={workingKey !== null}
-                  >
-                    <SkipForward className="h-4 w-4" /> Skip occurrence
-                  </Button>
+                <div className="flex shrink-0 flex-wrap gap-2">
+                  <Button size="sm" onClick={() => void transact("confirm", occurrence, transaction.id)} disabled={workingKey !== null}>{workingKey === `confirm:${key}` ? "Confirming…" : "Confirm"}</Button>
+                  <Button size="sm" variant="outline" onClick={() => void transact("dismiss", occurrence, transaction.id)} disabled={workingKey !== null}>Not a match</Button>
+                  <Button size="sm" variant="outline" onClick={() => void transact("skip", occurrence)} disabled={workingKey !== null}>Skip this one</Button>
                 </div>
-              </div>
-            </div>
-          );
-        })}
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
 
-        {exceptions.map((occurrence) => (
-          <Alert key={occurrence.id} variant="destructive">
-            <AlertCircle className="h-4 w-4" />
-            <AlertTitle>{occurrence.description} returned to the forecast</AlertTitle>
-            <AlertDescription>
-              {occurrence.exceptionReason ?? "A linked transaction became ineligible."} Remaining expectation: {currency.format(occurrence.remainingAmount)}. Ledgerly will not choose another transaction automatically.
-            </AlertDescription>
-          </Alert>
-        ))}
-
-        {linked.length > 0 ? (
-          <details className="rounded-lg border p-4">
-            <summary className="cursor-pointer font-medium">Confirmed links ({linked.length})</summary>
-            <div className="mt-3 space-y-3">
-              {linked.map(({ occurrence, match }) => {
-                const transaction = transactionById.get(match.transactionId);
-                return (
-                  <div key={`${occurrence.id}:${match.transactionId}`} className="flex flex-col gap-2 border-t pt-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="text-sm">
-                      <p className="font-medium">{occurrence.description} → {transaction?.description ?? match.transactionId}</p>
-                      <p className="text-muted-foreground">Actual {currency.format(match.amount)} • expected {currency.format(occurrence.expectedAmount)}</p>
-                    </div>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => void transact("unlink", occurrence, match.transactionId)}
-                      disabled={workingKey !== null}
-                    >
-                      <Link2Off className="h-4 w-4" /> Undo link
-                    </Button>
-                  </div>
-                );
-              })}
-            </div>
-          </details>
-        ) : null}
-
-        {(data?.migration.compatibleLegacyOccurrences ?? 0) > 0 ||
-        (data?.migration.prefixOnlyRecordsRequiringReview.length ?? 0) > 0 ? (
-          <Alert>
-            <AlertCircle className="h-4 w-4" />
-            <AlertTitle>Legacy recurring records detected</AlertTitle>
-            <AlertDescription>
-              {data?.migration.compatibleLegacyOccurrences ?? 0} records have explicit recurring provenance and can be reconciled safely. {data?.migration.prefixOnlyRecordsRequiringReview.length ?? 0} description-only records require manual review and were not reclassified.
-            </AlertDescription>
-          </Alert>
-        ) : null}
-      </CardContent>
-    </Card>
+      {linked.length > 0 ? (
+        <details>
+          <summary className="min-h-8 cursor-pointer">Confirmed links ({linked.length})</summary>
+          <ul className="mt-1 border-t border-rule">
+            {linked.map(({ occurrence, match }) => (
+              <li key={`${occurrence.id}:${match.transactionId}`} className="flex items-center justify-between gap-4 border-b py-2.5">
+                <div className="min-w-0">
+                  <p className="truncate">{occurrence.description}, matched to {transactionById.get(match.transactionId)?.description ?? "an older transaction"}</p>
+                  <p className="text-sm text-muted-foreground">{formatMoney(match.amount)} posted, {formatMoney(occurrence.expectedAmount)} expected</p>
+                </div>
+                <Button size="sm" variant="outline" className="shrink-0" onClick={() => void transact("unlink", occurrence, match.transactionId)} disabled={workingKey !== null}>Undo link</Button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+      {legacy + unclear > 0 ? (
+        <p className="border-l-2 border-warning pl-3 text-sm">
+          {legacy > 0 ? `${legacy} older recurring entr${legacy === 1 ? "y" : "ies"} can be matched here. ` : ""}
+          {unclear > 0 ? `${unclear} older entr${unclear === 1 ? "y is" : "ies are"} only labeled “(Recurring)”, so Ledgerly left ${unclear === 1 ? "it" : "them"} unchanged.` : ""}
+        </p>
+      ) : null}
+    </section>
   );
 }

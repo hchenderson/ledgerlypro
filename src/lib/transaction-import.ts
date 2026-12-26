@@ -137,15 +137,17 @@ export function transactionFingerprint(
 
 export function prepareTransactionImport(
   transactions: Omit<Transaction, 'id'>[],
-  existingTransactions: Transaction[]
+  existingTransactions: Transaction[],
+  /** Positions a person has looked at and chosen to add although they match something. */
+  allowedDuplicates: ReadonlySet<number> = new Set(),
 ): { transactions: Omit<Transaction, 'id'>[]; duplicates: number } {
   const fingerprints = new Set(existingTransactions.map(transactionFingerprint));
   const unique: Omit<Transaction, 'id'>[] = [];
   let duplicates = 0;
 
-  for (const transaction of transactions) {
+  for (const [index, transaction] of transactions.entries()) {
     const fingerprint = transactionFingerprint(transaction);
-    if (fingerprints.has(fingerprint)) {
+    if (fingerprints.has(fingerprint) && !allowedDuplicates.has(index)) {
       duplicates += 1;
       continue;
     }

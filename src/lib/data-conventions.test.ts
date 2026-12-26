@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { calculateAccountBalance, transactionBalanceDelta } from "./accounts";
 import { analyzeData001Dataset, analyzeData001Migration, migrationBatches } from "./data001-migration";
 import { dateInTimeZone, ledgerDateToDate, parseCalendarDate, toLedgerDate } from "./ledger-date";
-import { canonicalMoneyFields, moneyMinor, parseMoneyToMinor } from "./money";
+import { canonicalMoneyFields, moneyMinor, parseMoneyToMinor, moneyInput, moneyInputText } from "./money";
 import { buildRefundLink, refundableAmount } from "./refunds";
 import { canonicalizeTransactionMoney, expandTransactionAllocations } from "./transaction-allocations";
 import { financialReportingTransactions, summarizeTransactions } from "./financial-summary";
@@ -30,6 +30,12 @@ describe("DATA-001 money and date conventions", () => {
 
     expect(canonical).not.toHaveProperty("allocations");
     expect(canonical.amountMinor).toBe(1234);
+  });
+
+  it("reads a typed amount without rounding fractional cents away", () => {
+    expect([19.99, "1.13", "-19.99", "0"].map(moneyInput)).toEqual([19.99, 1.13, -19.99, 0]);
+    expect(["19.999", 1.005, "", "abc"].map(moneyInput)).toEqual([null, null, null, null]);
+    expect(moneyInputText(0.1 + 0.2)).toBe("0.3");
   });
 
   it("parses USD exactly once and rejects fractional cents", () => {

@@ -11,6 +11,7 @@ import {
 } from "react";
 import {
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -28,7 +29,7 @@ import {
   userCollectionRef,
 } from "@/hooks/use-firestore-user-collection";
 import { chunkArray } from "@/lib/batching";
-import { parseMoneyToMinor } from "@/lib/money";
+import { moneyMinor, parseMoneyToMinor } from "@/lib/money";
 import { ledgerDateToDate, transactionLedgerDate } from "@/lib/ledger-date";
 import {
   calculateBudgetDetails,
@@ -43,6 +44,7 @@ import { db } from "@/lib/firebase";
 import type { Budget, Transaction } from "@/types";
 import {
   budgetAnnualMinor,
+  budgetUpdateMoneyFields,
   canonicalBudgetAllocationFields,
 } from "@/lib/budget-calculations";
 import {
@@ -247,24 +249,23 @@ export function BudgetsProvider({
     ) => {
       if (!collectionRef) return;
       const current = budgets.find((budget) => budget.id === id);
-      const nextPeriod = values.period ?? current?.period;
-      const amountMinor = values.amount !== undefined
-        ? parseMoneyToMinor(values.amount)
-        : undefined;
-      const periodChanged = current && nextPeriod && nextPeriod !== current.period;
-      const annualAnchor = periodChanged && current
-        ? budgetAnnualMinor(current)
-        : nextPeriod === "yearly" && amountMinor !== undefined
-          ? amountMinor
-          : nextPeriod === "monthly" && values.month === undefined && amountMinor !== undefined
-            ? amountMinor * 12
-            : current?.annualAmountMinor;
-      const nextMonth = nextPeriod === "yearly" ? undefined : values.month ?? current?.month;
+      if (!current) throw new Error("That budget is no longer available.");
+      // Money fields are decided together, never copied from the form.
+      const { amount, annualAmountMinor, amountMinor: _amountMinor, currency: _currency, period = current.period, ...rest } = values;
+      const month = period === "yearly" ? undefined : values.month ?? current.month;
+      const money = amount === undefined && period === current.period && month === current.month
+        ? null
+        : budgetUpdateMoneyFields(current, {
+          amountMinor: amount === undefined ? moneyMinor(current) : parseMoneyToMinor(amount),
+          period,
+          month,
+          annualAmountMinor,
+        });
       await setDoc(doc(collectionRef, id), {
-        ...values,
-        ...(amountMinor !== undefined && nextPeriod
-          ? canonicalBudgetAllocationFields(amountMinor, nextPeriod, nextMonth, annualAnchor)
-          : {}),
+        ...rest,
+        ...(money ? { ...money, period } : {}),
+        // One month's budget has no separate yearly figure; clear a leftover one.
+        ...(money && !("annualAmountMinor" in money) ? { annualAmountMinor: deleteField() } : {}),
       }, { merge: true });
     },
     [budgets, collectionRef],
@@ -320,6 +321,7 @@ export function BudgetsProvider({
                 {
                   ...row.budget,
                   id: row.existingBudget.id,
+                  ...(row.budget.month === undefined ? {} : { annualAmountMinor: deleteField() }),
                 },
                 { merge: true },
               );

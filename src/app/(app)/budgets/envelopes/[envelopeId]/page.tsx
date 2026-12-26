@@ -1,20 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useParams, useRouter } from "next/navigation";
-import {
-  AlertTriangle,
-  ArrowLeft,
-  ArrowRightLeft,
-  CheckCircle2,
-  Landmark,
-  ReceiptText,
-  WalletCards,
-} from "lucide-react";
+import { format } from "date-fns";
 
 import { NewTransferSheet } from "@/components/new-transfer-sheet";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { PageHeader } from "@/components/page-header";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -24,279 +16,197 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Progress } from "@/components/ui/progress";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useAccountReconciliations } from "@/hooks/use-account-reconciliations";
 import { useAccounts } from "@/hooks/use-accounts";
 import { useAuth } from "@/hooks/use-auth";
 import { useEnvelopes } from "@/hooks/use-envelopes";
 import { useToast } from "@/hooks/use-toast";
-import { ledgerDateToDate, toLedgerDate, transactionDateToDate, transactionLedgerDate } from "@/lib/ledger-date";
-import {
-  useAllTransactions,
-  useTransactionData,
-} from "@/hooks/use-transactions";
-import {
-  calculateAccountBalance,
-  type TransferInput,
-} from "@/lib/accounts";
+import { useAllTransactions, useTransactionData } from "@/hooks/use-transactions";
+import { calculateAccountBalance } from "@/lib/accounts";
+import { envelopeTransferValues } from "@/lib/envelopes";
+import { formatMoney } from "@/lib/format-money";
+import { ledgerDateToDate, toLedgerDate, transactionLedgerDate } from "@/lib/ledger-date";
 import type { EnvelopeEvent, TransferPurpose } from "@/types";
 
-const currency = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-});
-
-const eventLabels: Record<EnvelopeEvent["type"], string> = {
-  "starting-allocation": "Starting allocation",
+const EVENT_LABELS: Record<EnvelopeEvent["type"], string> = {
+  "starting-allocation": "Starting amount",
   fund: "Funded",
-  release: "Released to Main",
-  return: "Returned to backing account",
+  release: "Released to the main account",
+  return: "Returned to its account",
   expense: "Spent",
   refund: "Refund",
   unassign: "Unassigned",
-  "reassign-in": "Reallocated in",
-  "reassign-out": "Reallocated out",
-  adjustment: "Manual adjustment",
+  "reassign-in": "Moved in from another envelope",
+  "reassign-out": "Moved to another envelope",
+  adjustment: "Corrected",
 };
+const PAGE_SIZE = 30;
 
-function eventSign(event: EnvelopeEvent) {
-  if (
-    event.type === "expense" ||
-    event.type === "unassign" ||
-    event.type === "reassign-out"
-  ) {
-    return "−";
-  }
-  if (event.type === "release" || event.type === "return") return "";
-  return event.amount >= 0 ? "+" : "−";
+/** Releasing and returning only change where the money sits, so they carry no sign. */
+function eventAmount(event: EnvelopeEvent) {
+  const amount = formatMoney(Math.abs(event.amount));
+  if (event.type === "release" || event.type === "return") return amount;
+  const out = ["expense", "unassign", "reassign-out"].includes(event.type) || event.amount < 0;
+  return `${out ? "−" : "+"}${amount}`;
+}
+
+const day = (value: string) => format(ledgerDateToDate(value), "MMM d, yyyy");
+
+function History({ title, empty, rows }: { title: string; empty: string; rows: Array<{ id: string; date: string; label: string; note?: string; amount: ReactNode }> }) {
+  const [visible, setVisible] = useState(PAGE_SIZE);
+  const id = title.toLowerCase().replace(/\s+/g, "-");
+  return (
+    <section aria-labelledby={id} className="min-w-0">
+      <h2 id={id} className="mb-2 font-semibold">{title}</h2>
+      {rows.length === 0 ? <p className="border-y border-rule py-6 text-muted-foreground">{empty}</p> : (
+        <ul className="border-t border-rule text-[length:var(--table-text)]">
+          {rows.slice(0, visible).map((row) => (
+            <li key={row.id} className="flex items-baseline justify-between gap-4 border-b py-[var(--row-y)]">
+              <div className="min-w-0">
+                <p className="truncate">{row.label}</p>
+                <p className="truncate text-sm text-muted-foreground">{day(row.date)}{row.note ? `, ${row.note}` : ""}</p>
+              </div>
+              <p className="shrink-0 tabular-nums">{row.amount}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+      {visible < rows.length ? <Button variant="outline" size="sm" className="mt-3" onClick={() => setVisible((count) => count + PAGE_SIZE)}>Show more</Button> : null}
+    </section>
+  );
 }
 
 export default function EnvelopeDetailPage() {
-  const params = useParams<{ envelopeId: string }>();
+  const { envelopeId } = useParams<{ envelopeId: string }>();
   const router = useRouter();
   const { activeYear } = useAuth();
-  const isReadOnly = activeYear < new Date().getFullYear();
   const { getEnvelope, events, getSummaries, archiveEnvelope, loading } = useEnvelopes();
   const { accounts, primaryAccountId } = useAccounts();
   const { addTransfer } = useTransactionData();
-  const { transactions } = useAllTransactions({
-    respectAccountFilter: false,
-  });
+  const { transactions } = useAllTransactions({ respectAccountFilter: false });
   const { toast } = useToast();
-  const envelope = getEnvelope(params.envelopeId);
-  const { reconciliations } = useAccountReconciliations(
-    envelope?.backingAccountId,
-  );
-  const [action, setAction] = useState<TransferPurpose>();
-  const summary = getSummaries().find(
-    (candidate) => candidate.envelope.id === params.envelopeId,
-  );
-  const backingAccount = accounts.find(
-    (account) => account.id === envelope?.backingAccountId,
-  );
-  const backingBalance =
-    backingAccount
-      ? calculateAccountBalance(backingAccount, transactions)
-      : 0;
-  const envelopeEvents = useMemo(
-    () =>
-      events
-        .filter((event) => event.envelopeId === params.envelopeId)
-        .sort(
-          (left, right) =>
-            toLedgerDate(right.date).localeCompare(toLedgerDate(left.date)) ||
-            right.id.localeCompare(left.id),
-        ),
-    [events, params.envelopeId],
-  );
-  const assignedTransactions = useMemo(
-    () =>
-      transactions
-        .filter(
-          (transaction) =>
-            transaction.envelopeId === params.envelopeId &&
-            transaction.type === "expense",
-        )
-        .sort(
-          (left, right) =>
-            transactionLedgerDate(right).localeCompare(transactionLedgerDate(left)),
-        ),
-    [params.envelopeId, transactions],
-  );
-  const latestReconciliation = reconciliations[0];
+  const envelope = getEnvelope(envelopeId);
+  const { reconciliations } = useAccountReconciliations(envelope?.backingAccountId);
+  const [purpose, setPurpose] = useState<TransferPurpose>();
+  const [archiving, setArchiving] = useState(false);
+  const isReadOnly = activeYear < new Date().getFullYear();
+  const summary = getSummaries().find((item) => item.envelope.id === envelopeId);
+  const account = accounts.find((item) => item.id === envelope?.backingAccountId);
 
-  const transferInitialValues = useMemo<Partial<TransferInput> | undefined>(
-    () => {
-      if (
-        !action ||
-        !envelope?.backingAccountId ||
-        !primaryAccountId
-      ) {
-        return undefined;
-      }
-      const fromMain =
-        action === "fund-envelope" || action === "return-unused";
-      return {
-        purpose: action,
-        envelopeId: envelope.id,
-        sourceAccountId: fromMain
-          ? primaryAccountId
-          : envelope.backingAccountId,
-        destinationAccountId: fromMain
-          ? envelope.backingAccountId
-          : primaryAccountId,
-        description:
-          action === "fund-envelope"
-            ? `Fund ${envelope.name}`
-            : action === "release-to-spend"
-              ? `Release ${envelope.name} money to spend`
-              : action === "return-unused"
-                ? `Return unused ${envelope.name} money`
-                : `Unassign money from ${envelope.name}`,
-      };
-    }, [action, envelope, primaryAccountId],
-  );
+  const history = useMemo(() => events
+    .filter((event) => event.envelopeId === envelopeId)
+    .map((event) => ({ id: event.id, date: toLedgerDate(event.date), label: EVENT_LABELS[event.type], note: event.note, amount: eventAmount(event) }))
+    .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id)), [envelopeId, events]);
+  const spending = useMemo(() => transactions
+    .filter((transaction) => transaction.envelopeId === envelopeId && transaction.type === "expense")
+    .map((transaction) => ({ id: transaction.id, date: transactionLedgerDate(transaction), label: transaction.description, note: transaction.category, amount: formatMoney(Math.abs(transaction.amount)) }))
+    .sort((a, b) => b.date.localeCompare(a.date)), [envelopeId, transactions]);
+  const initialValues = useMemo(() => purpose ? envelopeTransferValues({ purpose, envelope, primaryAccountId }) : undefined, [envelope, primaryAccountId, purpose]);
 
-  if (loading) {
-    return <p className="text-muted-foreground">Loading envelope…</p>;
-  }
+  if (loading) return <div className="space-y-6"><Skeleton className="h-10 w-72" /><Skeleton className="h-96" /></div>;
   if (!envelope || !summary) {
     return (
-      <Card>
-        <CardHeader>
-          <CardTitle>Envelope not found</CardTitle>
-          <CardDescription>
-            It may have been removed or is not available to this account.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Button asChild><Link href="/budgets">Return to budgets</Link></Button>
-        </CardContent>
-      </Card>
+      <div className="space-y-5">
+        <PageHeader title="Envelope not found" />
+        <p>It may have been archived or removed. <Link href="/budgets" className="text-link">See all envelopes</Link></p>
+      </div>
     );
   }
 
+  const latest = reconciliations[0];
+  const progress = Math.max(0, Math.min(100, summary.progress));
+  const figures: Array<[string, number]> = [
+    ["Available", summary.available],
+    ...(summary.pendingCommitted ? [["Pending purchases", summary.pendingCommitted], ["After pending", summary.spendableAvailable]] as Array<[string, number]> : []),
+    [`In ${account?.name ?? "its account"}`, account ? calculateAccountBalance(account, transactions) : 0],
+    ["Held in the main account", summary.reservedInOperating],
+  ];
+
+  const archive = async () => {
+    try {
+      await archiveEnvelope(envelope.id);
+      toast({ title: "Envelope archived", description: envelope.name });
+      router.push("/budgets");
+    } catch (error) {
+      toast({ variant: "destructive", title: "The envelope was not archived", description: error instanceof Error ? error.message : "Try again." });
+    }
+  };
+
   return (
-    <div className="space-y-5 sm:space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <Button variant="ghost" size="sm" asChild className="mb-2 -ml-3">
-            <Link href="/budgets"><ArrowLeft className="mr-2 h-4 w-4" /> Envelope plan</Link>
-          </Button>
-          <h1 className="flex items-center gap-3 font-headline text-3xl font-bold">
-            <span className="h-4 w-4 rounded-full" style={{ backgroundColor: envelope.color }} />
-            {envelope.name}
-          </h1>
-          <p className="mt-1 text-muted-foreground">
-            Backed by {backingAccount?.name ?? "an unavailable account"}.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button disabled={isReadOnly} onClick={() => setAction("fund-envelope")}>Fund</Button>
-          <Button disabled={isReadOnly} variant="outline" onClick={() => setAction("release-to-spend")}>Release to Main</Button>
-          <Button disabled={isReadOnly} variant="outline" onClick={() => setAction("return-unused")}>Return unused</Button>
-          <Button disabled={isReadOnly} variant="ghost" onClick={() => setAction("unassign")}>Unassign</Button>
-          <AlertDialog>
-            <AlertDialogTrigger asChild><Button variant="ghost">Archive</Button></AlertDialogTrigger>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>Archive {envelope.name}?</AlertDialogTitle>
-                <AlertDialogDescription>
-                  Its event and spending history will be preserved. The backing account and its transactions will not be changed.
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>Cancel</AlertDialogCancel>
-                <AlertDialogAction onClick={() => void archiveEnvelope(envelope.id).then(() => router.push('/budgets'))}>Archive envelope</AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
-        </div>
+    <div className="space-y-6">
+      <div>
+        <Link href="/budgets" className="text-link mb-1 inline-flex min-h-8 items-center text-sm">All envelopes</Link>
+        <PageHeader
+          title={envelope.name}
+          meta={account ? <span>Held in <Link href={`/accounts/${account.id}`} className="text-link">{account.name}</Link></span> : <span>No account</span>}
+          actions={
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" size="sm" onClick={() => setArchiving(true)}>Archive</Button>
+              <Button variant="outline" size="sm" disabled={isReadOnly} onClick={() => setPurpose("unassign")}>Unassign</Button>
+              <Button variant="outline" size="sm" disabled={isReadOnly} onClick={() => setPurpose("return-unused")}>Return unused</Button>
+              <Button variant="outline" size="sm" disabled={isReadOnly} onClick={() => setPurpose("release-to-spend")}>Release</Button>
+              <Button size="sm" disabled={isReadOnly} onClick={() => setPurpose("fund-envelope")}>Fund</Button>
+            </div>
+          }
+        />
       </div>
 
-      {latestReconciliation?.status === "needs-review" ? (
-        <Alert variant="destructive">
-          <AlertTriangle className="h-4 w-4" />
-          <AlertTitle>Backing account needs reconciliation</AlertTitle>
-          <AlertDescription>
-            Resolve the latest {backingAccount?.name} statement difference before relying on this envelope’s physical balance.
-          </AlertDescription>
-        </Alert>
+      {latest?.status === "needs-review" ? (
+        <p className="border-l-2 border-destructive pl-3">The last {account?.name} statement did not match Ledgerly. <Link href={`/accounts/${account?.id}`} className="text-link">Resolve it</Link> before relying on this balance.</p>
+      ) : account && !latest ? (
+        <p className="border-l-2 border-warning pl-3">{account.name} has never been checked against a statement. <Link href={`/accounts/${account.id}`} className="text-link">Reconcile it</Link></p>
       ) : null}
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <Card><CardHeader><CardDescription>Available</CardDescription><CardTitle className={summary.available < 0 ? "text-destructive" : ""}>{currency.format(summary.available)}</CardTitle></CardHeader></Card>
-        <Card><CardHeader><CardDescription>Pending commitments</CardDescription><CardTitle>{currency.format(summary.pendingCommitted)}</CardTitle></CardHeader></Card>
-        <Card><CardHeader><CardDescription>Spendable after pending</CardDescription><CardTitle>{currency.format(summary.spendableAvailable)}</CardTitle></CardHeader></Card>
-        <Card><CardHeader><CardDescription>In backing account</CardDescription><CardTitle>{currency.format(backingBalance)}</CardTitle></CardHeader></Card>
-        <Card><CardHeader><CardDescription>Reserved in Main</CardDescription><CardTitle>{currency.format(summary.reservedInOperating)}</CardTitle></CardHeader></Card>
-        <Card><CardHeader><CardDescription>Target remaining</CardDescription><CardTitle>{currency.format(summary.targetGap)}</CardTitle></CardHeader></Card>
-      </div>
+      <dl className="grid grid-cols-2 gap-x-10 gap-y-3 sm:flex sm:flex-wrap">
+        {figures.map(([label, value]) => (
+          <div key={label}>
+            <dt className="text-sm text-muted-foreground">{label}</dt>
+            <dd className={`text-lg font-semibold tabular-nums ${value < 0 ? "text-destructive" : ""}`}>{formatMoney(value)}</dd>
+          </div>
+        ))}
+      </dl>
+      {latest?.status === "reconciled" ? <p className="text-sm text-muted-foreground">{account?.name} matched its statement of {day(latest.statementDate)}.</p> : null}
 
       {envelope.targetAmount ? (
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2"><WalletCards className="h-5 w-5" /> Funding progress</CardTitle>
-            <CardDescription>{currency.format(summary.available)} available toward a {currency.format(envelope.targetAmount)} target.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            <Progress value={Math.max(0, Math.min(100, summary.progress))} />
-            <p className="text-right text-sm text-muted-foreground">{Math.max(0, summary.progress).toFixed(1)}%</p>
-          </CardContent>
-        </Card>
+        <div className="max-w-xl">
+          <div className="flex justify-between gap-4">
+            <p>{Math.floor(progress)}% of the {formatMoney(envelope.targetAmount)} target{envelope.targetDate ? `, by ${format(new Date(envelope.targetDate), "MMMM d, yyyy")}` : ""}</p>
+            <p className="text-muted-foreground">{summary.targetGap > 0 ? `${formatMoney(summary.targetGap)} to go` : "Met"}</p>
+          </div>
+          <div className="mt-1.5 h-1.5 bg-rule/40" role="progressbar" aria-label="Progress to the target" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.floor(progress)}>
+            <div className="h-full bg-primary" style={{ width: `${progress}%` }} />
+          </div>
+        </div>
       ) : null}
 
-      <div className="grid gap-5 lg:grid-cols-2">
-        <Card>
-          <CardHeader><CardTitle className="flex items-center gap-2"><ArrowRightLeft className="h-5 w-5" /> Envelope history</CardTitle><CardDescription>Allocation events are separate from income and expense reporting.</CardDescription></CardHeader>
-          <CardContent className="space-y-2">
-            {envelopeEvents.length === 0 ? <p className="py-8 text-center text-muted-foreground">No envelope activity yet.</p> : envelopeEvents.slice(0, 30).map((event) => (
-              <div key={event.id} className="flex items-start justify-between gap-3 rounded-lg border p-3">
-                <div className="min-w-0"><p className="font-medium">{eventLabels[event.type]}</p><p className="truncate text-xs text-muted-foreground">{ledgerDateToDate(toLedgerDate(event.date)).toLocaleDateString()} · {event.note || "Envelope activity"}</p></div>
-                <p className="shrink-0 font-medium tabular-nums">{eventSign(event)}{currency.format(Math.abs(event.amount))}</p>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader><CardTitle className="flex items-center gap-2"><ReceiptText className="h-5 w-5" /> Assigned spending</CardTitle><CardDescription>Purchases reduce this envelope exactly once.</CardDescription></CardHeader>
-          <CardContent className="space-y-2">
-            {assignedTransactions.length === 0 ? <p className="py-8 text-center text-muted-foreground">No expenses have been assigned yet.</p> : assignedTransactions.slice(0, 30).map((transaction) => (
-              <div key={transaction.id} className="flex items-start justify-between gap-3 rounded-lg border p-3">
-                <div className="min-w-0"><p className="truncate font-medium">{transaction.description}</p><p className="text-xs text-muted-foreground">{transactionDateToDate(transaction).toLocaleDateString()} · {transaction.category}</p></div>
-                <p className="shrink-0 font-medium tabular-nums text-destructive">−{currency.format(Math.abs(transaction.amount))}</p>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
+      <div className="grid gap-x-10 gap-y-6 lg:grid-cols-2">
+        <History title="History" empty="Nothing has moved yet." rows={history} />
+        <History title="Purchases" empty="No purchases use this envelope yet." rows={spending} />
       </div>
 
-      <Card>
-        <CardHeader><CardTitle className="flex items-center gap-2"><Landmark className="h-5 w-5" /> Account integrity</CardTitle></CardHeader>
-        <CardContent className="flex items-start gap-3 text-sm">
-          {latestReconciliation?.status === "reconciled" ? <CheckCircle2 className="mt-0.5 h-5 w-5 text-emerald-700" /> : <AlertTriangle className="mt-0.5 h-5 w-5 text-amber-600" />}
-          <p>{latestReconciliation?.status === "reconciled" ? `The backing account was reconciled through ${latestReconciliation.statementDate}.` : "This backing account has not been reconciled yet. The envelope ledger remains available, but the physical account balance should be verified."}</p>
-        </CardContent>
-      </Card>
-
-      {action && transferInitialValues ? (
+      <AlertDialog open={archiving} onOpenChange={setArchiving}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Archive {envelope.name}?</AlertDialogTitle>
+            <AlertDialogDescription>Its history is kept, and its account and transactions do not change. You can restore it from the Envelopes page.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void archive()}>Archive envelope</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      {purpose && initialValues ? (
         <NewTransferSheet
           isOpen
-          onOpenChange={(open) => !open && setAction(undefined)}
-          initialValues={transferInitialValues}
+          onOpenChange={(open) => { if (!open) setPurpose(undefined); }}
+          initialValues={initialValues}
           onTransferCreated={async (transfer) => {
             await addTransfer(transfer);
-            toast({ title: "Envelope transfer recorded" });
+            toast({ title: "Transfer recorded", description: transfer.description });
           }}
         />
       ) : null}

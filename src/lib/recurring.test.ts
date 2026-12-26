@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  nextRecurringDate,
+  scheduleDateFromInput,
+  scheduleDateToInput,
   planRecurringOccurrences,
   recurringOccurrenceDatesBetween,
   recurringOccurrenceId,
@@ -76,5 +79,35 @@ describe("planRecurringOccurrences", () => {
       "2028-02-29",
       "2029-02-28",
     ]);
+  });
+});
+
+describe("nextRecurringDate", () => {
+  const monthly = { id: "rent", startDate: "2026-11-07", frequency: "monthly" as const };
+  const key = (date: Date | null) =>
+    date && [date.getFullYear(), date.getMonth() + 1, date.getDate()].join("-");
+
+  it("gives the next payment, not the end of the prepared schedule", () => {
+    expect(key(nextRecurringDate({ ...monthly, lastAddedDate: "2027-03-07" } as typeof monthly, new Date(2026, 11, 26)))).toBe("2027-1-7");
+  });
+
+  it("counts a payment due today and keeps the calendar day", () => {
+    expect(key(nextRecurringDate(monthly, new Date(2026, 11, 7)))).toBe("2026-12-7");
+  });
+
+  it("gives the first date of a schedule that has not started", () => {
+    expect(key(nextRecurringDate({ ...monthly, startDate: "2028-05-02" }, new Date(2026, 0, 1)))).toBe("2028-5-2");
+  });
+});
+
+describe("schedule date fields", () => {
+  it("keeps the chosen day through saving and reopening", () => {
+    expect(scheduleDateToInput(scheduleDateFromInput("2026-12-26"))).toBe("2026-12-26");
+  });
+
+  it("shows the same day the schedule runs on for older saved values", () => {
+    // Saved at 8 PM Central on December 26, which the schedule already treats as the 27th.
+    expect(scheduleDateToInput("2026-12-27T02:00:00.000Z")).toBe("2026-12-27");
+    expect(scheduleDateToInput("2026-11-07")).toBe("2026-11-07");
   });
 });

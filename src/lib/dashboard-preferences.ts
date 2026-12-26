@@ -20,6 +20,35 @@ export const DASHBOARD_CARD_OPTIONS = [
 export type DashboardCardId =
   (typeof DASHBOARD_CARD_OPTIONS)[number]["id"];
 
+/**
+ * What Home lets a person turn on and off. The stored ids predate this Home
+ * and stay valid, so several of them can belong to one section.
+ */
+export const HOME_SECTION_OPTIONS: ReadonlyArray<{
+  label: string;
+  cards: readonly DashboardCardId[];
+}> = [
+  { label: "Cash on hand", cards: ["balance"] },
+  { label: "Transactions through date", cards: ["last-updated"] },
+  {
+    label: "This month and last month",
+    cards: [
+      "current-month-income",
+      "current-month-expenses",
+      "previous-month-income",
+      "previous-month-expenses",
+    ],
+  },
+  { label: "Year to date", cards: ["total-income", "total-expenses", "total-savings"] },
+  { label: "Savings rate", cards: ["savings-rate"] },
+  { label: "Income and expenses chart", cards: ["overview-chart"] },
+  { label: "Latest transactions", cards: ["recent-transactions"] },
+  { label: "Next 90 days", cards: ["forward-analytics"] },
+  { label: "Favorite budgets", cards: ["favorite-budgets"] },
+  { label: "Goals", cards: ["savings-goals"] },
+  { label: "Envelopes", cards: ["envelope-snapshot"] },
+];
+
 export interface DashboardPreferences {
   visibleCards: DashboardCardId[];
   includedCategoryKeys: string[];

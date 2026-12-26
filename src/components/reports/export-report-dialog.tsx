@@ -150,16 +150,16 @@ export function ExportReportDialog({ transactions, dateRange, chartId, chartTitl
         <DialogTrigger asChild>
           <Button
             variant="outline"
-            size="sm"
+            className="font-normal"
             disabled={transactions.length === 0 && !chartId}
             aria-label={`Export ${chartTitle}`}
           >
-            <Download className="mr-2 h-4 w-4" /> Export
+            Export
           </Button>
         </DialogTrigger>
         <DialogContent className="sm:max-w-lg">
             <DialogHeader>
-              <DialogTitle>Export Report</DialogTitle>
+              <DialogTitle>Export report</DialogTitle>
               <DialogDescription>
                 Choose a format to export your report for {dateRangeString}.
               </DialogDescription>

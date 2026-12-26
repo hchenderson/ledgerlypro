@@ -2,7 +2,7 @@
 "use client";
 
 import * as React from "react";
-import { Check, X, ChevronsUpDown, Search } from "lucide-react";
+import { Check, ChevronsUpDown, Search } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -11,7 +11,6 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 
 export type OptionType = {
@@ -59,11 +58,11 @@ function SearchableMultiSelect({
     }
   };
 
-  const displayedBadges = options
+  const shownOptions = options
     .filter((option) => selected.includes(option.value))
     .slice(0, maxDisplayItems);
 
-  const remainingCount = selected.length - displayedBadges.length;
+  const remainingCount = selected.length - shownOptions.length;
   const normalizedQuery = query.trim().toLocaleLowerCase();
   const filteredOptions = normalizedQuery
     ? options.filter((option) =>
@@ -87,34 +86,16 @@ function SearchableMultiSelect({
           aria-expanded={open}
           className={cn("h-auto min-h-11 w-full justify-between", className)}
         >
-          <div className="flex flex-wrap gap-1 items-center flex-1">
-            {displayedBadges.length > 0 ? (
-              <>
-                {displayedBadges.map((option) => (
-                  <Badge
-                    variant="secondary"
-                    key={option.value}
-                    className="mr-1"
-                  >
-                    {option.label}
-                    <X className="ml-1 h-3 w-3" aria-hidden="true" />
-                  </Badge>
-                ))}
-                {remainingCount > 0 && (
-                  <Badge variant="secondary" className="mr-1">
-                    +{remainingCount} more
-                  </Badge>
-                )}
-              </>
-            ) : (
-              <span className="text-muted-foreground text-sm">{placeholder}</span>
-            )}
-          </div>
+          <span className={cn("min-w-0 flex-1 truncate text-left text-sm font-normal", shownOptions.length === 0 && "text-muted-foreground")}>
+            {shownOptions.length > 0
+              ? `${shownOptions.map((option) => option.label).join(", ")}${remainingCount > 0 ? ` and ${remainingCount} more` : ""}`
+              : placeholder}
+          </span>
           <ChevronsUpDown className="h-4 w-4 shrink-0 opacity-50" />
         </Button>
       </PopoverTrigger>
       <PopoverContent
-        className="w-[var(--radix-popover-trigger-width)] p-0 max-h-[min(var(--radix-popover-content-available-height),32rem)] overflow-y-auto"
+        className="w-[max(var(--radix-popover-trigger-width),17rem)] max-w-[calc(100vw-2rem)] p-0 max-h-[min(var(--radix-popover-content-available-height),32rem)] overflow-y-auto"
         align="start"
       >
         {/* Action Buttons */}
@@ -193,11 +174,6 @@ function SearchableMultiSelect({
                     <Check className={cn("h-3 w-3", isSelected ? "opacity-100" : "opacity-0")} />
                   </span>
                   <span className="flex-1">{option.label}</span>
-                  {isSelected && (
-                    <Badge variant="outline" className="text-xs ml-2">
-                      Selected
-                    </Badge>
-                  )}
                 </button>
               );
             })}

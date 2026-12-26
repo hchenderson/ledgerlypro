@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { signInWithCustomToken } from "firebase/auth";
-import { KeyRound, Mail, RotateCcw } from "lucide-react";
 import { useRouter } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
@@ -122,18 +121,17 @@ export function BudgetPortalPinSignIn({ defaultOpen = false }: { defaultOpen?: b
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button type="button" variant="outline" className="h-11 w-full gap-2">
-          <KeyRound className="h-4 w-4" />
+        <Button type="button" variant="outline" className="h-11 w-full">
           View a budget with a code
         </Button>
       </DialogTrigger>
       <DialogContent className="w-[calc(100vw-2rem)] sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{step === "email" ? "View an assigned budget" : "Enter your six-digit code"}</DialogTitle>
+          <DialogTitle>{step === "email" ? "View a budget" : "Enter your six-digit code"}</DialogTitle>
           <DialogDescription>
             {step === "email"
-              ? "Use the email address your budget owner invited. No Ledgerly password is needed."
-              : `We sent a one-time code to ${email}.`}
+              ? "Use the email address that was invited. You do not need a password."
+              : `For ${email}.`}
           </DialogDescription>
         </DialogHeader>
         {step === "email" ? (
@@ -144,17 +142,17 @@ export function BudgetPortalPinSignIn({ defaultOpen = false }: { defaultOpen?: b
             </div>
             {error ? <p className="text-sm text-destructive" role="alert">{error}</p> : null}
             <Button className="h-11 w-full gap-2" disabled={busy}>
-              <Mail className="h-4 w-4" /> {busy ? "Sending…" : "Email my code"}
+              {busy ? "Sending…" : "Email my code"}
             </Button>
           </form>
         ) : (
           <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); void verifyCode(); }}>
-            {message ? <p className="rounded-lg bg-secondary/50 p-3 text-sm text-muted-foreground" role="status">{message}</p> : null}
+            {message ? <p className="text-sm text-muted-foreground" role="status">{message}</p> : null}
             <div className="space-y-2">
               <Label htmlFor="budget-viewer-code">One-time code</Label>
               <Input
                 id="budget-viewer-code"
-                className="h-14 text-center font-mono text-2xl tracking-[0.45em]"
+                className="h-14 text-center text-2xl tabular-nums tracking-[0.4em] md:text-2xl"
                 inputMode="numeric"
                 autoComplete="one-time-code"
                 pattern="[0-9]{6}"
@@ -171,7 +169,7 @@ export function BudgetPortalPinSignIn({ defaultOpen = false }: { defaultOpen?: b
             <div className="flex flex-col gap-2 min-[380px]:flex-row">
               <Button type="button" variant="ghost" className="h-11 flex-1" onClick={reset}>Use another email</Button>
               <Button type="button" variant="outline" className="h-11 flex-1 gap-2" disabled={busy || resendRemaining > 0} onClick={() => void requestCode()}>
-                <RotateCcw className="h-4 w-4" /> {resendRemaining > 0 ? `Resend in ${resendRemaining}s` : "Resend code"}
+                {resendRemaining > 0 ? `Resend in ${resendRemaining}s` : "Resend code"}
               </Button>
             </div>
           </form>

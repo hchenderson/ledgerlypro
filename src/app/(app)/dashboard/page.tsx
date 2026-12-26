@@ -1,122 +1,88 @@
-
-
 "use client";
 
-import { Star, Flag, SlidersHorizontal } from "lucide-react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { StatCard } from "@/components/dashboard/stat-card";
-import { BudgetProgress } from "@/components/dashboard/budget-progress";
-import { useMemo, type ReactNode } from "react";
+import { useMemo } from "react";
+import { endOfYear, format } from "date-fns";
+
+import { EnvelopeSnapshot } from "@/components/dashboard/envelope-snapshot";
+import { GoalProgress } from "@/components/dashboard/goal-progress";
+import { InstructionsGuide } from "@/components/dashboard/instructions-guide";
+import { RecurringCommitmentsList } from "@/components/dashboard/recurring-commitments-list";
+import {
+  AttentionSection,
+  BudgetSection,
+  CashSection,
+  LatestTransactions,
+  MonthSection,
+  Section,
+} from "@/components/home/home-sections";
+import { PageHeader } from "@/components/page-header";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useAccounts } from "@/hooks/use-accounts";
+import { useAuth } from "@/hooks/use-auth";
 import { useBudgets } from "@/hooks/use-budgets";
 import { useCategories } from "@/hooks/use-categories";
-import { useGoals } from "@/hooks/use-goals";
-import { useAccounts } from "@/hooks/use-accounts";
-import { Skeleton } from "@/components/ui/skeleton";
-import { useAuth } from "@/hooks/use-auth";
-import { InstructionsGuide } from "@/components/dashboard/instructions-guide";
-import { computeDashboardAnalytics } from "@/lib/dashboard-analytics";
-import { buildProcessedGoals } from "@/lib/goal-progress";
-import { GoalProgress } from "@/components/dashboard/goal-progress";
-import { endOfYear, subMonths } from "date-fns";
-import {
-  useAllTransactions,
-  useTransactionsBeforeYear,
-  useTransactionData,
-} from "@/hooks/use-transactions";
-import { EnvelopeSnapshot } from "@/components/dashboard/envelope-snapshot";
 import { useEnvelopes } from "@/hooks/use-envelopes";
-import { PlaidHealthStrip } from "@/components/plaid/plaid-health-strip";
-import { transactionBalanceDelta } from "@/lib/accounts";
-import type { DashboardCardId } from "@/lib/dashboard-preferences";
-import { Button } from "@/components/ui/button";
-import { ViewSwitcher } from "@/components/view-switcher";
-import { DashboardLayouts } from "@/components/layouts/dashboard-layouts";
 import { useForwardForecast } from "@/hooks/use-forward-forecast";
-import { transactionDateToDate } from "@/lib/ledger-date";
+import { useGoals } from "@/hooks/use-goals";
+import { usePlaid } from "@/hooks/use-plaid";
+import { useAllTransactions, useTransactionData } from "@/hooks/use-transactions";
+import { isRecurringExpectationTransaction } from "@/lib/accounts";
+import { buildBudgetTableRows } from "@/lib/budget-table";
+import { isTransactionFinalized } from "@/lib/categorization";
+import { computeDashboardAnalytics } from "@/lib/dashboard-analytics";
+import type { DashboardCardId } from "@/lib/dashboard-preferences";
 import { formatFinancialFreshness, latestTransactionLedgerDate } from "@/lib/financial-freshness";
+import { formatWholeMoney } from "@/lib/format-money";
+import { buildProcessedGoals } from "@/lib/goal-progress";
+import {
+  buildAttentionItems,
+  buildCashPosition,
+  buildFullMonths,
+  buildMonthComparison,
+  findUnbudgetedSpending,
+} from "@/lib/home-summary";
+import { transactionLedgerDate } from "@/lib/ledger-date";
 
-function DashboardSkeleton() {
+const CashFlowChart = dynamic(
+  () => import("@/components/home/cash-flow-chart").then((module) => module.CashFlowChart),
+  { ssr: false, loading: () => <Skeleton className="h-72 w-full" /> },
+);
+
+function HomeSkeleton() {
   return (
-    <div className="space-y-5 sm:space-y-6" aria-busy="true" aria-label="Loading dashboard">
-      <div className="grid gap-3 sm:gap-4 md:grid-cols-2 lg:grid-cols-4">
-        <Skeleton className="h-24 sm:h-28" />
-        <Skeleton className="h-24 sm:h-28" />
-        <Skeleton className="h-24 sm:h-28" />
-        <Skeleton className="h-24 sm:h-28" />
+    <div className="space-y-8" aria-busy="true" aria-label="Loading Home">
+      <Skeleton className="h-10 w-full" />
+      <div className="grid gap-10 lg:grid-cols-2">
+        <Skeleton className="h-56" />
+        <Skeleton className="h-56" />
       </div>
-      <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-5">
-        <Skeleton className="h-72 lg:col-span-3 lg:h-80" />
-        <Skeleton className="h-64 lg:col-span-2 lg:h-80" />
-      </div>
-       <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-5">
-        <Skeleton className="h-56 lg:col-span-5 lg:h-60" />
-      </div>
+      <Skeleton className="h-48 w-full" />
     </div>
-  )
-}
-
-function SupplementalDashboard({
-  collapsed,
-  children,
-}: {
-  collapsed: boolean;
-  children: ReactNode;
-}) {
-  if (!collapsed) {
-    return <div className="space-y-5 sm:space-y-6">{children}</div>;
-  }
-
-  return (
-    <details className="group border-y bg-card px-4 py-3 sm:px-5">
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring">
-        <span>Additional dashboard cards</span>
-        <span className="text-xs font-normal text-muted-foreground group-open:hidden">
-          Goals, budgets, and saved metrics
-        </span>
-        <span className="hidden text-xs font-normal text-muted-foreground group-open:inline">
-          Hide
-        </span>
-      </summary>
-      <div className="space-y-5 pt-5 sm:space-y-6">{children}</div>
-    </details>
   );
 }
 
+const BAND = "border-t border-rule pt-6";
+const PAIR = "grid min-w-0 gap-x-14 gap-y-8 lg:grid-cols-2";
+
 export default function DashboardPage() {
+  const { goals: rawGoals, loading: goalsLoading } = useGoals();
+  const { budgets, getBudgetDetails, loading: budgetsLoading } = useBudgets();
+  const { categories, loading: categoriesLoading } = useCategories();
   const {
-    goals: rawGoals,
-    loading: goalsLoading,
-  } = useGoals();
-  const {
-    budgets,
-    getBudgetDetails,
-    loading: budgetsLoading,
-  } = useBudgets();
-  const {
-    categories,
-    loading: categoriesLoading,
-  } = useCategories();
-  const {
-    openingBalanceForSelection,
+    accounts,
+    selectedAccountIds,
     allAccountsSelected,
+    filterTransactions,
     loading: accountsLoading,
   } = useAccounts();
-  const {
-    getSummaries: getEnvelopeSummaries,
-    loading: envelopesLoading,
-  } = useEnvelopes();
-  const {
-    transactions,
-    loading: transactionsLoading,
-  } = useTransactionData();
-  const userDataLoading =
-    goalsLoading ||
-    budgetsLoading ||
-    categoriesLoading ||
-    accountsLoading ||
-    envelopesLoading ||
-    transactionsLoading;
+  const { getSummaries: getEnvelopeSummaries, loading: envelopesLoading } = useEnvelopes();
+  const { transactions, loading: transactionsLoading } = useTransactionData();
+  const { transactions: allTransactions, loading: allLoading } = useAllTransactions({
+    respectAccountFilter: false,
+  });
+  const { items: bankConnections } = usePlaid();
   const {
     showInstructions,
     loading: authLoading,
@@ -126,277 +92,272 @@ export default function DashboardPage() {
     budgetViewBasis,
   } = useAuth();
   const forecast = useForwardForecast(90);
-  const {
-    transactions: priorTransactions,
-    loading: priorTransactionsLoading,
-  } = useTransactionsBeforeYear(activeYear);
-  const hasLinkedGoals = rawGoals.some((goal) => goal.linkedCategoryId);
-  const {
-    transactions: goalTransactions,
-    loading: goalTransactionsLoading,
-  } = useAllTransactions({ enabled: hasLinkedGoals });
-  
-  const openingBalanceForYear = useMemo(() => {
-    if (userDataLoading || authLoading) return 0;
+  const isLoading =
+    goalsLoading ||
+    budgetsLoading ||
+    categoriesLoading ||
+    accountsLoading ||
+    envelopesLoading ||
+    transactionsLoading ||
+    allLoading ||
+    authLoading;
 
-    return priorTransactions.reduce(
-      (balance, transaction) =>
-        balance + transactionBalanceDelta(transaction),
-      openingBalanceForSelection,
-    );
-  }, [
-    authLoading,
-    openingBalanceForSelection,
-    priorTransactions,
-    userDataLoading,
-  ]);
+  const today = format(new Date(), "yyyy-MM-dd");
+  // A past year is shown as it stood on its last day.
+  const asOf = today.startsWith(`${activeYear}-`) ? today : `${activeYear}-12-31`;
+  const filters = useMemo(
+    () => ({
+      includedCategoryKeys: dashboardPreferences.includedCategoryKeys,
+      excludedCategoryKeys: dashboardPreferences.excludedCategoryKeys,
+    }),
+    [dashboardPreferences.excludedCategoryKeys, dashboardPreferences.includedCategoryKeys],
+  );
+  const scoped = useMemo(() => filterTransactions(allTransactions), [allTransactions, filterTransactions]);
 
-  const analytics = useMemo(() => {
-    const now = new Date();
-    const referenceDate =
-      activeYear === now.getFullYear()
-        ? now
-        : endOfYear(new Date(activeYear, 0, 1));
-    return computeDashboardAnalytics(
-      transactions,
-      openingBalanceForYear,
-      referenceDate,
-      referenceDate,
-      categories,
-      {
-        includedCategoryKeys: dashboardPreferences.includedCategoryKeys,
-        excludedCategoryKeys: dashboardPreferences.excludedCategoryKeys,
-      },
-    );
-  }, [
-    activeYear,
-    categories,
-    dashboardPreferences.excludedCategoryKeys,
-    dashboardPreferences.includedCategoryKeys,
-    openingBalanceForYear,
-    transactions,
-  ]);
+  const cash = useMemo(
+    () => buildCashPosition(accounts, allTransactions, allAccountsSelected ? [] : selectedAccountIds, asOf),
+    [accounts, allAccountsSelected, allTransactions, asOf, selectedAccountIds],
+  );
+  const latestDate = useMemo(
+    () => latestTransactionLedgerDate(transactions, { to: asOf }),
+    [asOf, transactions],
+  );
+  const month = useMemo(
+    () => (latestDate ? buildMonthComparison(scoped, latestDate, today, categories, filters) : null),
+    [categories, filters, latestDate, scoped, today],
+  );
+  const year = useMemo(() => {
+    const [asOfYear, asOfMonth, asOfDay] = asOf.split("-").map(Number);
+    const date = new Date(asOfYear, asOfMonth - 1, asOfDay);
+    return computeDashboardAnalytics(transactions, 0, date, date, categories, filters);
+  }, [asOf, categories, filters, transactions]);
+  const months = useMemo(
+    () => buildFullMonths(scoped, asOf === today ? today : `${activeYear + 1}-01-01`, categories, filters),
+    [activeYear, asOf, categories, filters, scoped, today],
+  );
 
   const goals = useMemo(
     () =>
       buildProcessedGoals(
         rawGoals,
         categories,
-        hasLinkedGoals ? goalTransactions : transactions,
-        userDataLoading,
-        new Map(
-          getEnvelopeSummaries().map((summary) => [
-            summary.envelope.id,
-            summary.available,
-          ]),
-        ),
+        scoped,
+        isLoading,
+        new Map(getEnvelopeSummaries().map((summary) => [summary.envelope.id, summary.available])),
       ),
-    [
-      categories,
-      goalTransactions,
-      getEnvelopeSummaries,
-      hasLinkedGoals,
-      rawGoals,
-      transactions,
-      userDataLoading,
-    ],
+    [categories, getEnvelopeSummaries, isLoading, rawGoals, scoped],
   );
 
-  const favoritedBudgets = useMemo(() => {
-    const yearBudgets = budgets.filter(b => b.year === activeYear);
-    return getBudgetDetails({
-      activeBudgets: yearBudgets,
-      transactions: transactions,
-      categories: categories,
-      forDate: new Date(activeYear, new Date().getMonth(), 1),
-      viewBasis: budgetViewBasis,
-    }).filter(b => b.isFavorite);
-  }, [getBudgetDetails, budgets, activeYear, transactions, categories, budgetViewBasis]);
-
-  const latestTransactionLedger = useMemo(
-    () => latestTransactionLedgerDate(transactions),
-    [transactions],
+  const yearBudgets = useMemo(() => budgets.filter((budget) => budget.year === activeYear), [activeYear, budgets]);
+  const budgetRows = useMemo(
+    () =>
+      buildBudgetTableRows(
+        getBudgetDetails({
+          activeBudgets: yearBudgets,
+          transactions,
+          categories,
+          forDate: endOfYear(new Date(activeYear, 0, 1)),
+          viewBasis: "yearly",
+        }),
+      ),
+    [activeYear, categories, getBudgetDetails, transactions, yearBudgets],
   );
-  const lastUpdatedDate = latestTransactionLedger
-    ? transactionDateToDate({ date: latestTransactionLedger, ledgerDate: latestTransactionLedger })
-    : null;
-  
-  const isLoading =
-    userDataLoading ||
-    authLoading ||
-    priorTransactionsLoading ||
-    (hasLinkedGoals && goalTransactionsLoading);
+  const favorites = useMemo(
+    () =>
+      buildBudgetTableRows(
+        getBudgetDetails({
+          activeBudgets: yearBudgets,
+          transactions,
+          categories,
+          forDate: new Date(activeYear, Number(asOf.slice(5, 7)) - 1, 1),
+          viewBasis: budgetViewBasis,
+        }),
+      ).filter((row) => row.isFavorite),
+    [activeYear, asOf, budgetViewBasis, categories, getBudgetDetails, transactions, yearBudgets],
+  );
+  const unbudgeted = useMemo(
+    () => findUnbudgetedSpending(transactions, categories, budgetRows),
+    [budgetRows, categories, transactions],
+  );
+  const attention = useMemo(
+    () => buildAttentionItems({ transactions: allTransactions, budgetRows, unbudgeted, year: activeYear }),
+    [activeYear, allTransactions, budgetRows, unbudgeted],
+  );
+  const latest = useMemo(
+    () =>
+      transactions
+        .filter(
+          (transaction) =>
+            isTransactionFinalized(transaction) &&
+            !isRecurringExpectationTransaction(transaction) &&
+            transactionLedgerDate(transaction) <= asOf,
+        )
+        .slice(0, 8),
+    [asOf, transactions],
+  );
 
-  if (isLoading && transactions.length === 0) {
-    return <DashboardSkeleton />;
-  }
-  
-  if (isLoading && transactions.length > 0) {
-     // Show skeleton but keep previous data if available
-  } else if (isLoading) {
-     return <DashboardSkeleton />;
-  }
+  if (isLoading && allTransactions.length === 0) return <HomeSkeleton />;
 
-  
-  const dashboardReferenceDate =
-    activeYear === new Date().getFullYear()
-      ? new Date()
-      : endOfYear(new Date(activeYear, 0, 1));
-  const currentMonthName = dashboardReferenceDate.toLocaleString('default', { month: 'long' });
-  const previousMonthName = subMonths(dashboardReferenceDate, 1).toLocaleString('default', { month: 'long' });
-  const isVisible = (cardId: DashboardCardId) =>
-    dashboardPreferences.visibleCards.includes(cardId);
-  const showYearTotals = isVisible("total-income") || isVisible("total-expenses") || isVisible("total-savings");
-  const showCurrentMonth = isVisible("current-month-income") || isVisible("current-month-expenses") || isVisible("savings-rate");
-  const showPreviousMonth = isVisible("previous-month-income") || isVisible("previous-month-expenses");
-  const showGoals = isVisible("savings-goals");
-  const showBudgets = isVisible("favorite-budgets");
-  const dashboardCategoryFilterCount =
-    dashboardPreferences.includedCategoryKeys.length +
-    dashboardPreferences.excludedCategoryKeys.length;
+  const isVisible = (...cards: DashboardCardId[]) =>
+    cards.some((card) => dashboardPreferences.visibleCards.includes(card));
+  const showMonth = isVisible(
+    "current-month-income",
+    "current-month-expenses",
+    "previous-month-income",
+    "previous-month-expenses",
+  );
+  const showYear = isVisible("total-income", "total-expenses", "total-savings");
+  const showCash = isVisible("balance");
+  const filterCount = filters.includedCategoryKeys.length + filters.excludedCategoryKeys.length;
+  const connected = bankConnections.filter((item) => item.status !== "disconnected");
+  const troubled = connected.filter((item) =>
+    ["needs-attention", "permission-expiring", "delayed"].includes(item.status),
+  );
+  const checked = connected
+    .map((item) => item.lastSuccessfulSync)
+    .filter((value): value is string => Boolean(value))
+    .sort()
+    .at(-1);
+  const attentionItems = troubled.length
+    ? [
+        {
+          id: "bank",
+          title: `${troubled.length} bank connection${troubled.length === 1 ? " needs" : "s need"} attention`,
+          detail: "New transactions may be missing until it is fixed",
+          amount: null,
+          href: "/accounts",
+        },
+        ...attention,
+      ]
+    : attention;
+  const rootBudgets = budgetRows
+    .filter((row) => (row.depth ?? 0) === 0 && row.effectiveAllocationMinor > 0)
+    .sort((left, right) => left.leafName.localeCompare(right.leafName, "en", { numeric: true }));
 
   return (
-    <div className="min-w-0 space-y-5 sm:space-y-6">
-      <div className="flex flex-col gap-4 border-b pb-5 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">
-            Cash overview
-          </p>
-          <h1 className="mt-1 font-headline text-2xl font-bold tracking-tight text-[#293A5E] dark:text-foreground sm:text-3xl">
-            Dashboard
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {latestTransactionLedger
-              ? `${formatFinancialFreshness(latestTransactionLedger)}.`
-              : `No posted activity for ${activeYear} yet.`}
-          </p>
-        </div>
-        <ViewSwitcher />
-      </div>
-      <PlaidHealthStrip transactions={transactions} />
-      {(transactions.length === 0 || showInstructions) && <InstructionsGuide />}
-      {dashboardCategoryFilterCount > 0 ? (
-        <Card className="border-primary/25 bg-secondary/20">
-          <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-start gap-3">
-              <SlidersHorizontal className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-              <div>
-                <p className="text-sm font-medium">Dashboard category filters are active</p>
-                <p className="text-xs text-muted-foreground">
-                  {dashboardCategoryFilterCount} category choice{dashboardCategoryFilterCount === 1 ? "" : "s"} currently affect cash-flow cards and the overview chart. Account balance remains unfiltered.
-                </p>
-              </div>
-            </div>
-            <Button variant="outline" size="sm" asChild>
-              <Link href="/settings">Edit dashboard</Link>
-            </Button>
-          </CardContent>
-        </Card>
+    <div className="min-w-0 space-y-7" data-layout={uiLayout}>
+      <PageHeader
+        title="Home"
+        meta={
+          <>
+            {isVisible("last-updated") ? (
+              <span>{formatFinancialFreshness(latestDate, `No posted activity in ${activeYear}`)}</span>
+            ) : null}
+            {connected.length > 0 ? (
+              <span>
+                {checked
+                  ? `Bank feed checked ${new Date(checked).toLocaleString("en-US", { dateStyle: "long", timeStyle: "short" })}`
+                  : "Bank feed not checked yet"}
+              </span>
+            ) : null}
+          </>
+        }
+      />
+
+      {allTransactions.length === 0 || showInstructions ? <InstructionsGuide /> : null}
+
+      {filterCount > 0 ? (
+        <p className="text-[0.9375rem]">
+          Income and expense figures use {filterCount} category filter{filterCount === 1 ? "" : "s"}. Account balances and budgets do not.{" "}
+          <Link href="/settings#home" className="text-link">Change filters</Link>
+        </p>
       ) : null}
+
+      {showCash || showMonth || showYear || isVisible("savings-rate") ? (
+        <div className={PAIR}>
+          {showCash ? <CashSection cash={cash} scope={allAccountsSelected ? null : "Selected accounts"} /> : null}
+          {showMonth || showYear || isVisible("savings-rate") ? (
+            <MonthSection
+              month={showMonth ? month : null}
+              year={activeYear}
+              yearTotals={
+                showYear || !showMonth || !month
+                  ? { income: year.totalIncome, expenses: year.totalExpenses, net: year.totalIncome - year.totalExpenses }
+                  : null
+              }
+              savingsRate={isVisible("savings-rate") && year.totalIncome > 0 ? year.savingsRate : null}
+            />
+          ) : null}
+        </div>
+      ) : null}
+
+      <div className={BAND}><AttentionSection items={attentionItems} /></div>
+
+      <div className={`${BAND} ${PAIR}`}>
+        {isVisible("overview-chart") ? (
+          <Section title="Income and expenses" aside={asOf === today ? "Last 12 full months" : String(activeYear)}>
+            <CashFlowChart months={months} />
+          </Section>
+        ) : null}
+        <BudgetSection title={`${activeYear} budget`} rows={rootBudgets} unbudgeted={unbudgeted} showTotal />
+      </div>
+
+      {isVisible("recent-transactions") ? (
+        <div className={BAND}><LatestTransactions transactions={latest} /></div>
+      ) : null}
+
+      {isVisible("forward-analytics") ? (
+        <div className={`${BAND} ${PAIR}`}>
+          <div
+            data-testid="dashboard-outlook"
+            data-projected-income={forecast.totals.income}
+            data-projected-expenses={forecast.totals.expenses}
+            data-projected-net={forecast.totals.net}
+            data-projected-ending-balance={forecast.projectedEndingBalance}
+          >
+            <Section
+              title="Next 90 days, projected"
+              aside={<Link href="/projections" className="text-link text-foreground">Open forecast</Link>}
+            >
+              {forecast.error ? (
+                <p role="alert" className="mb-2 text-[0.9375rem] text-destructive">
+                  Some data did not load, so this projection may be incomplete.
+                </p>
+              ) : null}
+              <table className="w-full text-[length:var(--table-text)]">
+                <tbody>
+                  {([
+                    ["Income", forecast.totals.income],
+                    ["Expenses", forecast.totals.expenses],
+                    ["Net", forecast.totals.net],
+                    ["Projected balance at the end", forecast.projectedEndingBalance],
+                  ] as const).map(([label, value], index) => (
+                    <tr key={label} className={index === 3 ? "border-t border-foreground font-semibold" : "border-b last:border-b-0"}>
+                      <th scope="row" className={`py-[var(--row-y)] text-left ${index === 3 ? "font-semibold" : "font-normal"}`}>{label}</th>
+                      <td className="py-[var(--row-y)] text-right">{forecast.loading ? "…" : formatWholeMoney(value)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="mt-2 text-[0.9375rem] text-muted-foreground">
+                An estimate from your schedules and recent history, starting {format(forecast.contract.start, "MMMM d, yyyy")}.
+              </p>
+            </Section>
+          </div>
+          <Section title="Scheduled in the next 30 days" aside={<Link href="/recurring" className="text-link text-foreground">Open recurring</Link>}>
+            {forecast.loading ? (
+              <Skeleton className="h-32" />
+            ) : (
+              <RecurringCommitmentsList recurringFuture={forecast.recurringFuture} start={forecast.contract.start} />
+            )}
+          </Section>
+        </div>
+      ) : null}
+
+      {(isVisible("savings-goals") && goals.length > 0) || (isVisible("favorite-budgets") && favorites.length > 0) ? (
+        <div className={`${BAND} ${PAIR}`}>
+          {isVisible("favorite-budgets") && favorites.length > 0 ? (
+            <BudgetSection title={`Favorite budgets, ${budgetViewBasis === "yearly" ? "year" : "this month"}`} rows={favorites} />
+          ) : null}
+          {isVisible("savings-goals") && goals.length > 0 ? (
+            <Section title="Goals" aside={<Link href="/goals" className="text-link text-foreground">Open goals</Link>}>
+              <GoalProgress goals={goals} />
+            </Section>
+          ) : null}
+        </div>
+      ) : null}
+
       {isVisible("envelope-snapshot") ? <EnvelopeSnapshot /> : null}
-      
-      {analytics ? (
-        <>
-          <DashboardLayouts
-            layout={uiLayout}
-            analytics={analytics}
-            activeYear={activeYear}
-            referenceDate={dashboardReferenceDate}
-            allAccountsSelected={allAccountsSelected}
-            lastUpdatedDate={lastUpdatedDate}
-            transactions={transactions}
-            forecast={forecast}
-          />
-
-          <SupplementalDashboard collapsed={uiLayout !== "clarified"}>
-          {showYearTotals ? <div className="grid gap-3 sm:gap-4 md:grid-cols-2 lg:grid-cols-3">
-            {isVisible("total-income") ? <StatCard
-              title="Total Income"
-              value={analytics.totalIncome}
-              icon="TrendingUp"
-              trendValue={`All-time income for ${activeYear}`}
-              variant="success"
-            /> : null}
-            {isVisible("total-expenses") ? <StatCard
-              title="Total Expenses"
-              value={analytics.totalExpenses}
-              icon="TrendingDown"
-              trendValue={`All-time expenses for ${activeYear}`}
-              variant="danger"
-            /> : null}
-            {isVisible("total-savings") ? <StatCard
-              title="Total Savings"
-              value={analytics.totalIncome - analytics.totalExpenses}
-              icon="PiggyBank"
-              trendValue={`${analytics.totalIncome - analytics.totalExpenses >= 0 ? "You're in the green" : "You're in the red"} for ${activeYear}`}
-              variant={analytics.totalIncome - analytics.totalExpenses >= 0 ? 'success' : 'danger'}
-            /> : null}
-          </div> : null}
-
-          {showCurrentMonth ? <div className="grid gap-3 sm:gap-4 md:grid-cols-2 lg:grid-cols-3">
-            {isVisible("current-month-income") ? <StatCard
-              title={`${currentMonthName} Income`}
-              value={analytics.currentMonthIncome}
-              icon="CalendarClock"
-              trendValue="Income this month"
-              variant="success"
-            /> : null}
-            {isVisible("current-month-expenses") ? <StatCard
-              title={`${currentMonthName} Expenses`}
-              value={analytics.currentMonthExpenses}
-              icon="CalendarClock"
-              trendValue="Expenses this month"
-              variant="danger"
-            /> : null}
-            {isVisible("savings-rate") ? <StatCard
-              title="Savings Rate"
-              value={analytics.savingsRate}
-              icon="DollarSign"
-              trendValue={`Based on ${activeYear} data`}
-              isPercentage
-            /> : null}
-          </div> : null}
-
-          {showPreviousMonth ? <div className="grid gap-3 sm:gap-4 md:grid-cols-2">
-              {isVisible("previous-month-income") ? <StatCard
-                title={`${previousMonthName} Income`}
-                value={analytics.previousMonthIncome}
-                icon="CalendarClock"
-                trendValue="Income last month"
-                variant="success"
-              /> : null}
-              {isVisible("previous-month-expenses") ? <StatCard
-                title={`${previousMonthName} Expenses`}
-                value={analytics.previousMonthExpenses}
-                icon="CalendarClock"
-                trendValue="Expenses last month"
-                variant="danger"
-              /> : null}
-            </div> : null}
-
-          {showGoals || showBudgets ? <div className="grid min-w-0 grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-2">
-            {showGoals ? <Card className={`min-w-0 overflow-hidden ${showBudgets ? "" : "lg:col-span-2"}`}>
-              <CardHeader className="p-4 sm:p-6">
-                  <CardTitle className="flex items-center gap-2"><Flag className="shrink-0 text-primary" /> <span className="min-w-0">Savings Goals</span></CardTitle>
-                  <CardDescription>Track your progress towards your financial goals.</CardDescription>
-              </CardHeader>
-              <CardContent className="px-4 pb-4 sm:px-6 sm:pb-6">
-                  <GoalProgress goals={goals} />
-              </CardContent>
-            </Card> : null}
-            {showBudgets ? <Card className={`min-w-0 overflow-hidden ${showGoals ? "" : "lg:col-span-2"}`}>
-              <CardHeader className="p-4 sm:p-6">
-                  <CardTitle className="flex items-start gap-2"><Star className="mt-0.5 shrink-0 fill-yellow-400 text-yellow-400" /> <span className="min-w-0 break-words">Favorite Budgets ({activeYear})</span></CardTitle>
-                  <CardDescription>Your hand-picked budgets for quick insights.</CardDescription>
-              </CardHeader>
-              <CardContent className="px-4 pb-4 sm:px-6 sm:pb-6">
-                  <BudgetProgress budgets={favoritedBudgets} />
-              </CardContent>
-            </Card> : null}
-          </div> : null}
-          </SupplementalDashboard>
-        </>
-      ): <DashboardSkeleton />}
     </div>
   );
 }

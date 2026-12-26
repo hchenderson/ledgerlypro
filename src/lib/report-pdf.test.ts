@@ -56,8 +56,8 @@ describe("report PDF generation", () => {
     const bytes = await buildReportPdfBytes(reportFixture(), "summary");
 
     expect(new TextDecoder().decode(bytes.slice(0, 5))).toBe("%PDF-");
-    expect(bytes.byteLength).toBeGreaterThan(4_000);
-    expect(pageCount(bytes)).toBeGreaterThanOrEqual(1);
+    // The figures and one short table fit on a single sheet.
+    expect(pageCount(bytes)).toBe(1);
   });
 
   it("paginates detailed transaction output", async () => {

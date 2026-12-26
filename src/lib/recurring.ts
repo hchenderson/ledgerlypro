@@ -69,6 +69,17 @@ function localBoundaryAsUtcCalendarDay(value: Date): Date {
   );
 }
 
+/** The schedule's own calendar day for a date field, never shifted by the reader's time zone. */
+export function scheduleDateToInput(startDate: string): string {
+  const day = toUtcCalendarDay(startDate);
+  return Number.isNaN(day.getTime()) ? "" : day.toISOString().slice(0, 10);
+}
+
+/** Noon UTC, so the stored day reads the same in every time zone in the Americas and Europe. */
+export function scheduleDateFromInput(day: string): string {
+  return `${day}T12:00:00.000Z`;
+}
+
 export function recurringOccurrenceId(recurringId: string, date: Date): string {
   return `${recurringId}_${date.toISOString().slice(0, 10)}`;
 }
@@ -113,6 +124,22 @@ export function recurringOccurrenceDatesBetween(
     );
   }
   return dates;
+}
+
+/**
+ * The next scheduled date on or after `today`, as a local calendar day.
+ * `lastAddedDate` is not used: it marks how far ahead occurrences have been
+ * prepared, which is months past the next payment.
+ */
+export function nextRecurringDate(
+  recurring: Parameters<typeof recurringOccurrenceDatesBetween>[0],
+  today: Date,
+): Date | null {
+  const limit = new Date(today.getFullYear() + 1, today.getMonth(), today.getDate() + 1);
+  const startYear = Number(recurring.startDate.slice(0, 4));
+  const end = startYear > today.getFullYear() ? new Date(startYear + 1, 0, 1) : limit;
+  const [next] = recurringOccurrenceDatesBetween(recurring, today, end);
+  return next ? new Date(next.getUTCFullYear(), next.getUTCMonth(), next.getUTCDate()) : null;
 }
 
 export function recurringOccurrenceFromSchedule(

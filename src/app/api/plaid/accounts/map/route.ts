@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 
 import { adminDb } from "@/lib/firebaseAdmin";
+import { assertLedgerDate } from "@/lib/ledger-date";
 import { withoutUndefined } from "@/lib/firestore-values";
 import { accountClassificationForType, defaultAccountRoleForType } from "@/lib/accounts";
 import { plaidAccountType } from "@/lib/plaid-mapping";
@@ -19,6 +20,8 @@ interface AccountMapping {
   action: MappingAction;
   accountId?: string;
   role?: AccountRole;
+  /** First day to import, YYYY-MM-DD. Required for an account that is already kept in Ledgerly. */
+  startDate?: string;
 }
 
 function stableAccountId(itemId: string, accountId: string) {
@@ -50,11 +53,16 @@ export async function POST(request: Request) {
     const availableById = new Map(
       (item.availableAccounts ?? []).map((account) => [account.plaidAccountId, account]),
     );
-    const existingSnapshot = await userRef.collection("accounts").get();
+    const [existingSnapshot, disconnectedSnapshot] = await Promise.all([
+      userRef.collection("accounts").get(),
+      userRef.collection("plaidItems").where("status", "==", "disconnected").get(),
+    ]);
+    const disconnectedItemIds = new Set(disconnectedSnapshot.docs.map((document) => document.id));
     const existingById = new Map(existingSnapshot.docs.map((document) => [document.id, document]));
     const batch = adminDb.batch();
     const now = new Date().toISOString();
     let mappedCount = 0;
+    const importStartDates: Record<string, string> = {};
 
     for (const mapping of mappings) {
       if (!mapping || !["create", "existing", "ignore"].includes(mapping.action)) {
@@ -63,6 +71,10 @@ export async function POST(request: Request) {
       const available = availableById.get(mapping.plaidAccountId);
       if (!available) throw new Error("A selected bank account is unavailable.");
       if (mapping.action === "ignore") continue;
+      if (mapping.action === "existing" && !mapping.startDate) {
+        throw new Error("Choose the first day to import for each account you already keep in Ledgerly.");
+      }
+      if (mapping.startDate) importStartDates[mapping.plaidAccountId] = assertLedgerDate(mapping.startDate);
       mappedCount += 1;
       const accountType = plaidAccountType(available.type, available.subtype);
       const values = {
@@ -87,7 +99,9 @@ export async function POST(request: Request) {
         if (
           existingValues.plaidAccountId &&
           (existingValues.plaidAccountId !== available.plaidAccountId ||
-            existingValues.plaidItemId !== plaidItemId)
+            existingValues.plaidItemId !== plaidItemId) &&
+          // A disconnected bank leaves its mark on the account. It must not block connecting again.
+          !disconnectedItemIds.has(existingValues.plaidItemId ?? "")
         ) {
           throw new Error(`${existingValues.name} is already linked to another bank account.`);
         }
@@ -132,6 +146,9 @@ export async function POST(request: Request) {
       itemRef,
       {
         mappedAccountCount: mappedCount,
+        importStartDates,
+        // Start from the beginning, in case a sync ran before the accounts were chosen.
+        syncCursor: null,
         historyScope:
           typeof body.historyScope === "string" ? body.historyScope.slice(0, 40) : "available",
         status: mappedCount > 0 ? "syncing" : "healthy",

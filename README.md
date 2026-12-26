@@ -3,7 +3,7 @@
 Ledgerly Pro is a private, Firebase-backed finance workspace for tracking
 transactions, budgets, goals, recurring commitments, reports, and forward-looking
 cash-flow analysis. The web application is built with Next.js and uses Genkit for
-receipt extraction and narrative projections.
+the assistant and narrative projections.
 
 ## Requirements
 

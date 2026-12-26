@@ -6,7 +6,7 @@ Status: implemented behind read-compatible adapters; production migration and de
 
 | Path | DATA-001 behavior |
 |---|---|
-| Manual entry and receipt review | Calendar date is written as `YYYY-MM-DD`; transaction and split cents are validated and dual-written. |
+| Manual entry | Calendar date is written as `YYYY-MM-DD`; transaction and split cents are validated and dual-written. |
 | CSV import | Decimal text is parsed exactly, date is normalized once, duplicate fingerprints use ledger day and cents. |
 | Plaid sync | USD source cents/date/timestamps remain provider-owned; derived ledger fields update while user classification, splits, recurring links, and refund links are protected. |
 | Transfers and account balances | Paired sides share exact cents; transfers remain balance-only; account opening/activity arithmetic uses minor-unit adapters. |
@@ -19,7 +19,7 @@ No separate Budget Portal implementation exists in this checkout, so there was n
 
 ## Currency and rounding
 
-Ledgerly currently supports **USD only**. `amountMinor` (integer cents) is authoritative when present. `amount` remains a derived major-unit compatibility field during rollout. New manual, CSV, receipt, transfer, budget, and Plaid writes populate both fields; edits rewrite both so they cannot drift. Existing records without cents remain readable through `moneyMinor()`, which rounds the legacy value once to the nearest cent. The dry run flags any value that loses fractional-cent precision or conflicts with an existing `amountMinor`.
+Ledgerly currently supports **USD only**. `amountMinor` (integer cents) is authoritative when present. `amount` remains a derived major-unit compatibility field during rollout. New manual, CSV, transfer, budget, and Plaid writes populate both fields; edits rewrite both so they cannot drift. Existing records without cents remain readable through `moneyMinor()`, which rounds the legacy value once to the nearest cent. The dry run flags any value that loses fractional-cent precision or conflicts with an existing `amountMinor`.
 
 Splits must add to the source transaction exactly in cents. Transfer sides use the same number of cents. Financial totals and account deltas consume the minor-unit adapter. Prorating and forecast averages may produce non-cent intermediate ratios; `roundRatioMinor()` defines the cent rounding point, and callers must assign any remainder deterministically so displayed components add back to the displayed total.
 
@@ -51,6 +51,8 @@ A confirmed refund is a finalized account credit linked by `refundOfTransactionI
 
 Plaid owns provider identity, source amount/currency/date/timestamps, posting/removal state, provider description/merchant/category metadata, and sync timestamps. Users own category, category ID, envelope, splits, display description once locked, recurring reconciliation, and refund links. Derived fields (`amountMinor`/`amount`, `ledgerDate`/`date`, and possible-transfer state) are recomputed from the owning source. Plaid resync preserves user-controlled classification, splits, recurring links, and refund links.
 
+A category Claude chose (`categorizationSource: "claude"`) ranks below the owner and the owner's rules. It survives a resync, moves to review if the bank changes the amount or date, and gives way when a rule matches or the bank flags a transfer. Each decision is kept once in `categorizationAudit/claude-{transactionId}`.
+
 If the provider changes source amount/date/status, derived values update and a manually controlled record moves to review. A removed linked refund no longer affects financial totals. A removed original remains an exception requiring review; automatic reassignment is prohibited.
 
 ## Dry-run migration and rollout
@@ -78,6 +80,6 @@ Rollback restores the pre-migration backup or removes newly added canonical fiel
 ## Release prerequisites and open items
 
 - Firestore emulator tests now cover refund atomicity/rules, FIN-003 reconciliation, protected fields, and mixed legacy/canonical writes.
-- Authenticated isolated browser checks now cover manual entry/edit, receipt save with a stubbed extractor, CSV import, reports/exports, quarterly generation, and time-zone setting. Refund linking is verified through its normal server API; live Plaid pending-to-posted/removal remains a production-pilot check.
+- Authenticated isolated browser checks now cover manual entry/edit, CSV import, reports/exports, quarterly generation, and time-zone setting. Refund linking is verified through its normal server API; live Plaid pending-to-posted/removal remains a production-pilot check.
 - Collection-specific Firestore rules protect canonical fields and server-owned links in the repository; staged production publication remains pending (SEC-002).
 - Produce a real aggregate-only production dry-run report and review all exceptions. No production dry run or migration was executed in DATA-001.

@@ -8,6 +8,7 @@ import { zodResolver } from "@hookform/resolvers/zod"
 import { format, isValid, parse } from "date-fns"
 import { Calendar as CalendarIcon, PlusCircle, Split, Trash2 } from "lucide-react"
 
+import { moneyInput } from "@/lib/money";
 import { cn } from "@/lib/utils"
 import { CategorySelector } from "@/components/category-selector"
 import { Button } from "@/components/ui/button"
@@ -86,7 +87,7 @@ const formSchema = z.object({
   }),
   amount: z.coerce.number().positive({
     message: "Amount must be a positive number.",
-  }),
+  }).refine((value) => moneyInput(value) !== null, "Use no more than two decimal places."),
   categoryId: z.string().optional(),
   accountId: z.string().min(1, {
     message: "Please select an account.",
@@ -123,6 +124,8 @@ interface NewTransactionSheetProps {
     categories: Category[];
     historicalEditYear?: number;
     prioritizeCategory?: boolean;
+    /** Shown at the start of the footer, such as a delete action. */
+    footerStart?: React.ReactNode;
 }
 
 const AddCategoryDialog = ({ 
@@ -213,6 +216,7 @@ export function NewTransactionSheet({
     categories,
     historicalEditYear,
     prioritizeCategory = false,
+    footerStart,
 }: NewTransactionSheetProps) {
   const { toast } = useToast()
   const {
@@ -786,6 +790,7 @@ export function NewTransactionSheet({
             />
             {splitError ? <p className="text-sm font-medium text-destructive">{splitError}</p> : null}
             <SheetFooter className="pt-4">
+                {footerStart ? <div className="sm:mr-auto">{footerStart}</div> : null}
                 <SheetClose asChild>
                     <Button type="button" variant="outline">Cancel</Button>
                 </SheetClose>
