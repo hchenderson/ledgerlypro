@@ -1,6 +1,6 @@
 # Financial Office: notes for release review
 
-Status: on the local branch `claude/redesign-exploration`. Not pushed, merged or deployed.
+Status: in review with the bank import changes. Not merged or deployed.
 
 ## Money validation
 
