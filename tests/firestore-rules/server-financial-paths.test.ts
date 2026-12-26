@@ -261,6 +261,7 @@ describe("trusted reconciliation API paths", () => {
       });
       expect(await read("resent")).toMatchObject({ categoryId: "repairs", possibleTransfer: false });
       expect(await read("posted")).toMatchObject({ categoryId: "repairs", possibleTransfer: false });
+      expect(await read("pending")).toBeUndefined();
       expect((await read("untouched"))?.possibleTransfer).toBe(true);
     } finally {
       vi.unstubAllEnvs();

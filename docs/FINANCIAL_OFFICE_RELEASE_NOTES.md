@@ -42,12 +42,11 @@ Status: in review with the bank import changes. Not merged or deployed.
 - When the bank resends an entry, or a pending one posts, a category chosen by hand now
   keeps the entry in the totals. Entries flagged again before this fix are not repaired;
   choosing the category again in the Edit window clears the flag.
+- When a pending bank entry that already had a category posts, its pending copy is now
+  deleted cleanly instead of leaving a blank "removed" record.
 
 ## Open before release
 
-- **A leftover blank record.** When a pending bank entry that already had a category posts,
-  the sync deletes the pending copy and then writes a "removed" note for it, which leaves a
-  record with no date or amount. Reproduced with made-up data. Not fixed.
 - Publishing the Firestore rules is a separate step from releasing the app.
 - Not tested: a real iPhone, a screen reader, printing on paper, a live bank
   connection, and real answers from Ask Ledgerly.

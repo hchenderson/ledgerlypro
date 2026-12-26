@@ -625,6 +625,7 @@ export async function syncPlaidItem({
           .get()).docs.map((document) => ({ ...document.data(), id: document.id }) as Transaction)
       : [];
     const heldForReview = new Set<string>();
+    const replacedPendingIds = new Set<string>();
     const operations: Array<(batch: FirebaseFirestore.WriteBatch) => void> = [];
     const linkedRecurringUpdates: Transaction[] = [];
     const refundOriginalsNeedingReview = new Set<string>();
@@ -710,6 +711,7 @@ export async function syncPlaidItem({
         existingById.get(documentId),
       );
       if (next.recurringOccurrenceId) linkedRecurringUpdates.push(next);
+      if (pendingId && pendingId !== documentId) replacedPendingIds.add(pendingId);
       operations.push((batch) => {
         batch.set(
           transactionsRef.doc(documentId),
@@ -748,8 +750,11 @@ export async function syncPlaidItem({
         operations.push((batch) => batch.delete(auditRef.doc(bankDuplicateId(documentId))));
       }
       if (!existing) continue;
-      if (existing.refundOfTransactionId) refundCreditsNeedingReview.add(documentId);
-      else refundOriginalsNeedingReview.add(documentId);
+      // Any later write to a deleted entry would bring it back as a blank record.
+      const deleted = replacedPendingIds.has(documentId) ||
+        (existing.postingStatus === "pending" && !existing.classificationLocked);
+      if (!existing.refundOfTransactionId) refundOriginalsNeedingReview.add(documentId);
+      else if (!deleted) refundCreditsNeedingReview.add(documentId);
       if (existing.recurringOccurrenceId) {
         linkedRecurringUpdates.push({
           ...existing,
@@ -759,7 +764,7 @@ export async function syncPlaidItem({
         });
       }
       operations.push((batch) => {
-        if (existing.postingStatus === "pending" && !existing.classificationLocked) {
+        if (deleted) {
           batch.delete(transactionsRef.doc(documentId));
         } else {
           batch.set(
