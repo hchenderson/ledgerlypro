@@ -69,6 +69,8 @@ export type PlannedBudgetRow = BudgetImportRow & {
   existingBudget?: Budget;
   budget?: Omit<Budget, "id">;
   identityKey?: string;
+  /** The file has both this category and its lines, and does not say how they add up. */
+  needsParentChoice?: boolean;
 };
 
 export type BudgetImportPlan = {
@@ -154,12 +156,21 @@ export function suggestBudgetColumnMapping(headers: string[]): BudgetImportMappi
     monthColumns: {},
   };
   const normalizedHeaders = headers.map((header) => ({ header, key: compact(header) }));
-  for (const field of Object.keys(HEADER_ALIASES) as Array<keyof Omit<BudgetImportMapping, "monthColumns">>) {
-    const aliases = HEADER_ALIASES[field].map(compact);
-    const match = normalizedHeaders.find(({ key }) => aliases.some((alias) => key === alias))
-      ?? normalizedHeaders.find(({ key }) => aliases.some((alias) => alias.length > 4 && key.includes(alias)));
-    if (match) mapping[field] = match.header;
-  }
+  const fields = Object.keys(HEADER_ALIASES) as Array<keyof typeof HEADER_ALIASES>;
+  const claimed = new Set<string>();
+  const claim = (matches: (key: string, alias: string) => boolean) => {
+    for (const field of fields) {
+      if (mapping[field]) continue;
+      const aliases = HEADER_ALIASES[field].map(compact);
+      const match = normalizedHeaders.find(({ header, key }) => !claimed.has(header) && aliases.some((alias) => matches(key, alias)));
+      if (!match) continue;
+      mapping[field] = match.header;
+      claimed.add(match.header);
+    }
+  };
+  // Exact names first, so a loose match can never take a column that belongs to another field.
+  claim((key, alias) => key === alias);
+  claim((key, alias) => alias.length > 4 && key.includes(alias));
   headers.forEach((header) => {
     const key = compact(header);
     const monthIndex = MONTH_NAMES.findIndex((month) => key === month || key.startsWith(month));
@@ -314,18 +325,51 @@ export function expandMonthlyMatrixRows(
       rows.push({ ...parsed, rowNumber: index + 2 });
       return;
     }
-    monthEntries.forEach(([month, header]) => {
-      const next: BudgetImportRow = { ...parsed, rowNumber: index + 2, month: Number(month) };
-      try {
-        next.amountMinor = parseBudgetAmount(raw[header]);
-        next.error = parsed.error?.includes("Amount") ? undefined : parsed.error;
-      } catch (error) {
-        next.error = error instanceof Error ? error.message : "Invalid amount.";
-      }
-      rows.push(next);
+    // Each month is read on its own, so one bad cell never affects the others.
+    monthEntries.forEach(([month]) => {
+      const [parsedMonth] = parseBudgetRows([onlyMonth(raw, mapping, Number(month))], mapping, defaults, categories);
+      rows.push({ ...parsedMonth, raw, rowNumber: index + 2, month: Number(month) });
     });
   });
   return rows;
+}
+
+function onlyMonth(raw: Record<string, string>, mapping: BudgetImportMapping, month: number) {
+  const others = Object.entries(mapping.monthColumns)
+    .filter(([candidate, header]) => header && Number(candidate) !== month)
+    .map(([, header]) => [header as string, ""]);
+  return { ...raw, ...Object.fromEntries(others) } as Record<string, string>;
+}
+
+/** Re-reads one row after its amount is corrected, keeping choices made during review. */
+export function editBudgetImportAmount(
+  row: BudgetImportRow,
+  text: string,
+  mapping: BudgetImportMapping,
+  defaults: BudgetImportDefaults = {},
+  categories: Category[] = [],
+): BudgetImportRow {
+  const monthHeader = row.month === undefined ? undefined : mapping.monthColumns[row.month];
+  const header = monthHeader || mapping.amount;
+  if (!text.trim() || !header) return { ...row, amountMinor: undefined, error: "Enter an amount, or 0 for a zero budget." };
+  const raw = { ...row.raw, [header]: text };
+  const source = monthHeader && row.month !== undefined ? onlyMonth(raw, mapping, row.month) : raw;
+  const [next] = parseBudgetRows([source], mapping, defaults, categories);
+  const manual = row.categoryMatch === "manual";
+  return {
+    ...next,
+    raw,
+    rowNumber: row.rowNumber,
+    month: row.month ?? next.month,
+    skipped: row.skipped,
+    allocationType: row.allocationType ?? next.allocationType,
+    allocationBehavior: row.allocationBehavior ?? next.allocationBehavior,
+    ...(manual ? {
+      categoryId: row.categoryId,
+      categoryMatch: "manual" as const,
+      error: next.amountMinor === undefined ? next.error : undefined,
+    } : {}),
+  };
 }
 
 export function budgetIdentityKey(input: Pick<Budget, "categoryId" | "period" | "year" | "month">): string {
@@ -360,13 +404,13 @@ export function planBudgetImport(
   const existingByIdentity = new Map(existingBudgets.map((budget) => [budgetIdentityKey(budget), budget]));
   const seen = new Set<string>();
   const plannedRows: PlannedBudgetRow[] = rows.map((row) => {
-    if (row.skipped) return { ...row, status: "skipped", message: "Excluded by the user." };
+    if (row.skipped) return { ...row, status: "skipped", message: "You left this row out." };
     if (row.error) return { ...row, status: "invalid", message: row.error };
     if (!row.categoryId || row.amountMinor === undefined || !row.period || !row.year) {
-      return { ...row, status: "category-required", message: "Select a category and complete all required budget fields." };
+      return { ...row, status: "category-required", message: "No matching expense category." };
     }
     const identityKey = budgetIdentityKey({ categoryId: row.categoryId, period: row.period, year: row.year, month: row.month });
-    if (seen.has(identityKey)) return { ...row, status: "duplicate", message: "This budget identity appears more than once in the import.", identityKey };
+    if (seen.has(identityKey)) return { ...row, status: "duplicate", message: "Same category and period as an earlier row.", identityKey };
     seen.add(identityKey);
     const exactExistingBudget = existingByIdentity.get(identityKey);
     const equivalentExistingBudget = exactExistingBudget ?? existingBudgets.find((candidate) => {
@@ -376,19 +420,20 @@ export function planBudgetImport(
     });
     const existingBudget = equivalentExistingBudget;
     const budget = rowBudget(row, existingBudget);
-    if (!budget) return { ...row, status: "invalid", message: "The row cannot be represented by Ledgerly's budget schema.", identityKey };
+    if (!budget) return { ...row, status: "invalid", message: "Ledgerly cannot store this row.", identityKey };
     if (!existingBudget) {
       return mode === "update-only"
-        ? { ...row, status: "unmatched", message: "No existing budget matches this category, period, and year.", identityKey, budget }
+        ? { ...row, status: "unmatched", message: "There is no existing budget to update.", identityKey, budget }
         : { ...row, status: "new", identityKey, budget };
     }
     const incomingAnnual = row.period === "yearly" ? row.amountMinor : row.amountMinor * 12;
     const equivalentAmount = budgetAnnualMinor(existingBudget) === incomingAnnual;
-    if (moneyMinor(existingBudget) === row.amountMinor || equivalentAmount) {
-      return { ...row, status: "unchanged", existingBudget, identityKey, budget, message: equivalentExistingBudget && !exactExistingBudget ? "Equivalent monthly/yearly allocation already exists; no duplicate will be created." : undefined };
+    const sameBehavior = !row.allocationBehavior || row.allocationBehavior === (existingBudget.allocationBehavior ?? "limit");
+    if (sameBehavior && (moneyMinor(existingBudget) === row.amountMinor || equivalentAmount)) {
+      return { ...row, status: "unchanged", existingBudget, identityKey, budget, message: equivalentExistingBudget && !exactExistingBudget ? "The same amount is already saved for a different period." : undefined };
     }
     return mode === "create-only"
-      ? { ...row, status: "conflict", message: "An existing budget has a different allocation.", existingBudget, identityKey, budget }
+      ? { ...row, status: "conflict", message: "This budget already exists with a different amount.", existingBudget, identityKey, budget }
       : { ...row, status: "update", existingBudget, identityKey, budget };
   });
 
@@ -402,7 +447,7 @@ export function planBudgetImport(
     if (row.status === "new" || row.status === "update" || row.status === "unchanged") {
       const isParent = row.categoryId && parentIds.has(row.categoryId);
       if (isParent && !row.allocationType) {
-        return { ...row, status: "conflict" as const, message: "This parent allocation overlaps child rows. Mark it as a subtotal or independent allocation before importing." };
+        return { ...row, status: "conflict" as const, needsParentChoice: true, message: "The file also has rows for categories under this one." };
       }
     }
     return row;
@@ -421,8 +466,9 @@ export function planBudgetImport(
     invalid: rowsWithParentWarnings.filter((row) => ["invalid", "category-required"].includes(row.status)).length,
   };
   const plannedById = new Map(existingBudgets.map((budget) => [budget.id, budget]));
-  for (const row of reconciled) {
-    if (!row.budget) continue;
+  // Only rows that will be saved may change the total.
+  for (const row of rowsWithParentWarnings) {
+    if (!row.budget || (row.status !== "new" && row.status !== "update")) continue;
     const id = row.existingBudget?.id ?? budgetImportDocumentId(row.identityKey ?? `${row.categoryId}|${row.period}|${row.year}|${row.month ?? "recurring"}`);
     plannedById.set(id, { ...row.budget, id });
   }
@@ -484,7 +530,7 @@ export function exportBudgetsCsv(budgets: Budget[], categories: Category[]): str
 }
 
 export function formatBudgetImportSummary(plan: BudgetImportPlan): string {
-  return `${plan.counts.create} created, ${plan.counts.update} updated, ${plan.counts.unchanged} unchanged, ${plan.counts.skipped} skipped, ${plan.counts.invalid} invalid.`;
+  return `${plan.counts.create} created, ${plan.counts.update} updated, ${plan.counts.unchanged} unchanged, ${plan.counts.duplicate} duplicate, ${plan.counts.skipped} skipped, ${plan.counts.invalid} invalid.`;
 }
 
 export function categoryOptionsForBudgetImport(categories: Category[]): CategorySelectorOption[] {

@@ -398,7 +398,58 @@ test("authenticated owner release workflows stay isolated and preserve financial
   await page.goto("/budgets");
   await expect(page.getByRole("heading", { name: "Budgets" })).toBeVisible();
   await expect(page.getByText("November 2026", { exact: true })).toBeVisible();
-  await expect(page.getByText("$103.00", { exact: true })).toHaveCount(3);
+  // The Operations parent, its Supplies line and the total.
+  await expect(page.getByRole("table").getByText("$103.00", { exact: true })).toHaveCount(3);
+
+  // Import one new budget and one change, then edit the yearly one from the monthly view.
+  await page.getByRole("button", { name: "Import budgets" }).click();
+  const budgetImport = page.getByRole("dialog");
+  await budgetImport.locator("#budget-import-file").setInputFiles({
+    name: "budgets.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("Category Path,Amount,Period,Year\nOperations > Supplies,310,Monthly,2026\nOperations > Fees,50,Monthly,2026\nOperations,500,Monthly,2026\nOperations,100,Quarterly,2026\n"),
+  });
+  await budgetImport.getByRole("button", { name: "Continue" }).click();
+  await budgetImport.getByRole("button", { name: "Check rows" }).click();
+  await expect(budgetImport.getByText(/2 rows need attention/)).toBeVisible();
+  await budgetImport.getByRole("button", { name: "Includes its lines" }).click();
+  await expect(budgetImport.getByText(/1 row needs attention/)).toBeVisible();
+  await expect(budgetImport.getByText("2 rows will not be saved.")).toBeVisible();
+  await expect(budgetImport.getByRole("button", { name: "Save 2 budgets" })).toBeDisabled();
+  await budgetImport.getByRole("checkbox", { name: /Replace 1 existing budget/ }).click();
+  await budgetImport.getByRole("button", { name: "Save 2 budgets" }).click();
+  await expect(budgetImport.getByRole("heading", { name: "2 budgets saved" })).toBeVisible({ timeout: 30_000 });
+  await budgetImport.getByRole("button", { name: "Done" }).click();
+
+  const budgetDialog = page.getByRole("dialog", { name: "Edit 2026 budget" });
+  await page.getByRole("button", { name: "Edit Supplies budget" }).click();
+  await expect(budgetDialog.getByLabel("Budget amount")).toHaveValue("310");
+  await budgetDialog.getByRole("button", { name: "Yearly" }).click();
+  await expect(budgetDialog.getByLabel("Budget amount")).toHaveValue("3720");
+  await budgetDialog.getByRole("button", { name: "Save budget" }).click();
+  await expect(budgetDialog).toBeHidden({ timeout: 30_000 });
+  await expect(page.getByRole("table").getByText("$310.00", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Edit Supplies budget" }).click();
+  await expect(budgetDialog.getByLabel("Budget amount")).toHaveValue("3720");
+  await budgetDialog.getByLabel("Budget amount").fill("3600");
+  await budgetDialog.getByRole("button", { name: "Save budget" }).click();
+  await expect(budgetDialog).toBeHidden({ timeout: 30_000 });
+  await expect(page.getByRole("table").getByText("$300.00", { exact: true }).first()).toBeVisible();
+
+  // Deleting needs a backup and the typed phrase, and leaves every other budget alone.
+  await page.getByRole("button", { name: "Edit Fees budget" }).click();
+  await budgetDialog.getByRole("button", { name: "Delete…" }).click();
+  const deleteDialog = page.getByRole("dialog", { name: "Delete this budget?" });
+  await expect(deleteDialog.getByText("After deletion")).toBeVisible({ timeout: 30_000 });
+  await deleteDialog.getByLabel(/Type DELETE SELECTED BUDGETS/).fill("DELETE SELECTED BUDGETS");
+  await expect(deleteDialog.getByRole("button", { name: "Delete budgets" })).toBeDisabled();
+  const backupPromise = page.waitForEvent("download");
+  await deleteDialog.getByRole("button", { name: "Download backup CSV" }).click();
+  expect((await backupPromise).suggestedFilename()).toContain("ledgerly-budget-backup");
+  await deleteDialog.getByRole("button", { name: "Delete budgets" }).click();
+  await expect(deleteDialog).toBeHidden({ timeout: 30_000 });
+  await expect(page.getByRole("button", { name: "Edit Fees budget" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Edit Supplies budget" })).toBeVisible();
 
   await page.goto("/reports");
   await page.getByRole("tab", { name: "Advanced" }).click();

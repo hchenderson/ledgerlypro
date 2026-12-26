@@ -1,378 +1,366 @@
-
 "use client";
 
-import { useState, useMemo, useEffect, useRef } from 'react';
-import { useBudgets } from '@/hooks/use-budgets';
-import { useCategories } from '@/hooks/use-categories';
-import { useTransactionsForYears } from '@/hooks/use-transactions';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { PlusCircle, Target, Trash2, Edit, ChevronLeft, ChevronRight, ChevronDown, WalletCards, UsersRound, FileUp, Search, Download, SlidersHorizontal } from 'lucide-react';
-import Link from 'next/link';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-  DialogClose
-} from '@/components/ui/dialog';
-import { useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
-import { z } from 'zod';
-import {
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from '@/components/ui/form';
-import { Input } from '@/components/ui/input';
-import { CategorySelector } from '@/components/category-selector';
-import { useToast } from '@/hooks/use-toast';
-import type { Budget, Category, SubCategory } from '@/types';
-import { FeatureGate } from '@/components/feature-gate';
-import { cn } from '@/lib/utils';
-import { format } from 'date-fns';
-import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
-import { useAuth } from '@/hooks/use-auth';
-import { useComparison } from '@/hooks/use-comparison';
-import { EnvelopePlan } from '@/components/envelopes/envelope-plan';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { ExportBudgetsButton, ImportBudgetsDialog } from '@/components/import-budgets-dialog';
-import { budgetAnnualMinor, convertBudgetBasisMinor, type BudgetViewBasis } from '@/lib/budget-calculations';
-import { minorToMajor, parseMoneyToMinor } from '@/lib/money';
-import { Checkbox } from '@/components/ui/checkbox';
-import { BudgetTable } from '@/components/budgets/budget-table';
-import { buildBudgetTableRows, budgetTableSelectionIds, defaultExpandedCategoryIds, filterBudgetTableRows, sortBudgetTableRows, visibleBudgetTableRows, type BudgetTableFilter, type BudgetTableSort } from '@/lib/budget-table';
-import { formatFinancialFreshness, latestTransactionLedgerDate } from '@/lib/financial-freshness';
-import { deletionConfirmationPhrase, deletionTargetBudgets, type BudgetDeletionScope } from '@/lib/budget-deletion';
-import { exportBudgetsCsv } from '@/lib/budget-import';
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { format } from "date-fns";
+import { ChevronLeft, ChevronRight, MoreHorizontal, Search } from "lucide-react";
 
-const budgetFormSchema = z.object({
-  categoryId: z.string().min(1, 'Please select a category.'),
-  amount: z.coerce.number().positive('Amount must be a positive number.'),
-  period: z.enum(['monthly', 'yearly']),
-  annualAmountMinor: z.number().int().nonnegative().optional(),
-  allocationBehavior: z.enum(['limit', 'additive']),
-});
+import { BudgetDialog, type BudgetFormValues } from "@/components/budgets/budget-dialog";
+import { BudgetTable } from "@/components/budgets/budget-table";
+import { DeleteBudgetsDialog, type BudgetDeletionRequest } from "@/components/budgets/delete-budgets-dialog";
+import { EnvelopePlan } from "@/components/envelopes/envelope-plan";
+import { FeatureGate } from "@/components/feature-gate";
+import { ImportBudgetsDialog } from "@/components/import-budgets-dialog";
+import { PageHeader } from "@/components/page-header";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Segmented } from "@/components/ui/segmented";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useAuth } from "@/hooks/use-auth";
+import { useBudgets } from "@/hooks/use-budgets";
+import { useCategories } from "@/hooks/use-categories";
+import { useComparison } from "@/hooks/use-comparison";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { useToast } from "@/hooks/use-toast";
+import { useTransactionsForYears } from "@/hooks/use-transactions";
+import { exportBudgetsCsv } from "@/lib/budget-import";
+import { budgetTableMatchesFilter, budgetTableSelectionIds, buildBudgetTableRows, defaultExpandedCategoryIds, filterBudgetTableRows, sortBudgetTableRows, visibleBudgetTableRows, type BudgetTableFilter, type BudgetTableRow, type BudgetTableSort } from "@/lib/budget-table";
+import { formatFinancialFreshness, latestTransactionLedgerDate } from "@/lib/financial-freshness";
+import { formatMoney } from "@/lib/format-money";
+import { cn } from "@/lib/utils";
+import type { Budget } from "@/types";
 
-type BudgetFormValues = z.infer<typeof budgetFormSchema>;
+const FILTERS: ReadonlyArray<readonly [BudgetTableFilter, string]> = [
+  ["all", "All budgets"],
+  ["over-budget", "Over budget"],
+  ["under-budget", "Within budget"],
+  ["overallocated", "Lines exceed the limit"],
+  ["unallocated", "Money not given to a line"],
+  ["zero", "Zero budgets"],
+  ["explicit", "Set directly"],
+  ["calculated", "Totals of their lines"],
+];
 
-function BudgetDialog({ budget, onSave, children, isReadOnly }: { budget?: Budget, onSave: (values: BudgetFormValues, id?: string) => void, children: React.ReactNode, isReadOnly: boolean }) {
-  const [isOpen, setIsOpen] = useState(false);
-  const { categories } = useCategories();
-  const { budgets } = useBudgets();
-  const { activeYear } = useAuth();
-  const { toast } = useToast();
-  const annualAnchorRef = useRef<number | undefined>(undefined);
+const SORTS: ReadonlyArray<readonly [BudgetTableSort, string]> = [
+  ["hierarchy", "Category order"],
+  ["name", "Name"],
+  ["budgeted", "Budgeted"],
+  ["actual", "Spent"],
+  ["remaining", "Remaining"],
+  ["utilized", "Percent used"],
+];
 
-  const form = useForm<BudgetFormValues>({
-    resolver: zodResolver(budgetFormSchema),
-    defaultValues: budget ? {
-      categoryId: budget.categoryId,
-      amount: budget.amount,
-      period: budget.period,
-      annualAmountMinor: budget.annualAmountMinor,
-      allocationBehavior: budget.allocationBehavior ?? 'limit',
-    } : {
-      categoryId: '',
-      amount: 0,
-      period: 'monthly',
-      annualAmountMinor: undefined,
-      allocationBehavior: 'limit',
-    }
-  });
+const COLUMNS = [
+  ["budgeted", "Budgeted"],
+  ["actual", "Spent"],
+  ["remaining", "Remaining"],
+  ["utilized", "Used"],
+  ["status", "Notes"],
+  ["actions", "Actions"],
+] as const;
 
-  useEffect(() => {
-    if (isOpen) {
-        form.reset(budget ? {
-          categoryId: budget.categoryId,
-          amount: budget.amount,
-          period: budget.period,
-          annualAmountMinor: budget.annualAmountMinor,
-          allocationBehavior: budget.allocationBehavior ?? 'limit',
-        } : {
-          categoryId: '',
-          amount: 0,
-          period: 'monthly',
-          annualAmountMinor: undefined,
-          allocationBehavior: 'limit',
-        });
-        annualAnchorRef.current = budget ? budgetAnnualMinor(budget) : 0;
-    }
-  }, [isOpen, budget, form]);
-
-  const formatCurrency = (minor: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(minor / 100);
-  const watchedAmount = form.watch('amount');
-  const watchedPeriod = form.watch('period');
-  const displayedAnnualMinor = annualAnchorRef.current
-    ?? (Number.isFinite(Number(watchedAmount)) ? (watchedPeriod === 'yearly' ? Math.round(Number(watchedAmount) * 100) : Math.round(Number(watchedAmount) * 1200)) : 0);
-  const displayedMonthlyMinor = Math.floor(displayedAnnualMinor / 12);
-
-  const handlePeriodChange = (nextPeriod: BudgetViewBasis) => {
-    const currentPeriod = form.getValues('period');
-    if (currentPeriod === nextPeriod) return;
-    const currentAmountMinor = parseMoneyToMinor(String(form.getValues('amount')));
-    const converted = convertBudgetBasisMinor(
-      currentAmountMinor,
-      currentPeriod,
-      nextPeriod,
-      annualAnchorRef.current,
-    );
-    annualAnchorRef.current = converted.annualAmountMinor;
-    form.setValue('period', nextPeriod, { shouldValidate: true });
-    form.setValue('amount', minorToMajor(converted.amountMinor), { shouldValidate: true });
-    form.setValue('annualAmountMinor', converted.annualAmountMinor);
-  };
-
-  const onSubmit = (data: BudgetFormValues) => {
-    if (isReadOnly) return;
-    onSave({ ...data, annualAmountMinor: annualAnchorRef.current }, budget?.id);
-    const categoryName = categories.find(c => c.id === data.categoryId)?.name || 'the';
-    toast({
-      title: budget ? 'Budget Updated' : 'Budget Created',
-      description: `Your budget for the "${categoryName}" category has been successfully saved for ${activeYear}.`,
-    });
-    setIsOpen(false);
-  };
-  
-  const budgetsForActiveYear = useMemo(() => budgets.filter(b => b.year === activeYear), [budgets, activeYear]);
-
-  const expenseCategories = useMemo(() => {
-      const budgetedCategoryIds = new Set(budgetsForActiveYear.filter(b => b.id !== budget?.id).map(b => b.categoryId));
-      
-      const flatten = (cats: (Category | SubCategory)[]): { id: string; name: string, disabled: boolean }[] => {
-          return cats.reduce<{ id: string; name: string, disabled: boolean }[]>((acc, cat) => {
-              const isDisabled = budgetedCategoryIds.has(cat.id);
-              acc.push({ id: cat.id, name: cat.name, disabled: isDisabled });
-              if (cat.subCategories) {
-                  acc.push(...flatten(cat.subCategories));
-              }
-              return acc;
-          }, []);
-      };
-      
-      const getExpenseCategories = (cats: Category[]) => {
-          const expenseCats: (Category | SubCategory)[] = [];
-          cats.forEach(c => {
-              if (c.type === 'expense') {
-                  expenseCats.push(c);
-              }
-          });
-          return expenseCats;
-      }
-      
-      return flatten(getExpenseCategories(categories));
-  }, [categories, budgetsForActiveYear, budget]);
-  const selectableCategoryIds = useMemo(
-    () => new Set(expenseCategories.filter((category) => !category.disabled || category.id === budget?.categoryId).map((category) => category.id)),
-    [budget?.categoryId, expenseCategories],
-  );
-
-  return (
-    <Dialog open={isOpen} onOpenChange={setIsOpen}>
-      <DialogTrigger asChild>{children}</DialogTrigger>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{budget ? 'Edit' : 'Create'} Budget for {activeYear}</DialogTitle>
-          <DialogDescription>
-            Set a spending limit for a specific category.
-          </DialogDescription>
-        </DialogHeader>
-        <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
-            <FormField
-              control={form.control}
-              name="categoryId"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Category</FormLabel>
-                  <FormControl>
-                    <CategorySelector
-                      categories={categories}
-                      type="expense"
-                      value={field.value}
-                      onValueChange={field.onChange}
-                      selectableIds={selectableCategoryIds}
-                      placeholder="Select an expense category"
-                      disabled={!!budget || isReadOnly}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <FormField control={form.control} name="amount" render={({ field }) => (<FormItem><FormLabel>Budget Amount</FormLabel><FormControl><Input type="number" step="0.01" placeholder="e.g., 500" {...field} onChange={(event) => { field.onChange(event); const next = event.target.value; if (next.trim()) { try { const minor = parseMoneyToMinor(next); annualAnchorRef.current = form.getValues('period') === 'yearly' ? minor : minor * 12; form.setValue('annualAmountMinor', annualAnchorRef.current); } catch { /* validation displays the actionable form error */ } } }} disabled={isReadOnly} /></FormControl><p className="text-xs text-muted-foreground">Monthly equivalent: {formatCurrency(displayedMonthlyMinor)} · Yearly equivalent: {formatCurrency(displayedAnnualMinor)}. The original {watchedPeriod} basis is preserved.</p><FormMessage /></FormItem>)} />
-            <FormField control={form.control} name="allocationBehavior" render={({ field }) => (<FormItem><FormLabel>Parent allocation behavior</FormLabel><FormControl><select {...field} disabled={isReadOnly} className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"><option value="limit">Parent limit — children are included within this amount</option><option value="additive">Additional allocation — add this amount beyond children</option></select></FormControl><p className="text-xs text-muted-foreground">Use Additional allocation only when this parent budget is intentionally separate from its child budgets.</p><FormMessage /></FormItem>)} />
-            
-            <FormField
-              control={form.control}
-              name="period"
-              render={({ field }) => (
-                <FormItem className="space-y-3">
-                  <FormLabel>Period</FormLabel>
-                  <FormControl>
-                    <RadioGroup
-                      onValueChange={handlePeriodChange}
-                      value={field.value}
-                      className="flex space-x-4"
-                      disabled={isReadOnly}
-                    >
-                      <FormItem className="flex items-center space-x-2">
-                        <FormControl>
-                          <RadioGroupItem value="monthly" />
-                        </FormControl>
-                        <FormLabel className="font-normal">Monthly</FormLabel>
-                      </FormItem>
-                      <FormItem className="flex items-center space-x-2">
-                        <FormControl>
-                          <RadioGroupItem value="yearly" />
-                        </FormControl>
-                        <FormLabel className="font-normal">Yearly</FormLabel>
-                      </FormItem>
-                    </RadioGroup>
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-
-            <DialogFooter className="gap-2">
-              <DialogClose asChild><Button type="button" variant="outline" className="h-11 sm:h-10">Cancel</Button></DialogClose>
-              <Button type="submit" disabled={isReadOnly} className="h-11 sm:h-10">Save Budget</Button>
-            </DialogFooter>
-          </form>
-        </Form>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
+const selectClass =
+  "h-11 min-w-0 rounded-md border border-input bg-card px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring md:h-10";
 
 function BudgetTableManagementView() {
   const { budgets, addBudget, updateBudget, toggleFavoriteBudget, loading: budgetsLoading, getBudgetDetails } = useBudgets();
   const { categories, loading: categoriesLoading } = useCategories();
-  const { activeYear, budgetViewBasis, setBudgetViewBasis, budgetTablePreferences, setBudgetTablePreferences, user } = useAuth();
+  const { activeYear, budgetViewBasis, setBudgetViewBasis, budgetTablePreferences, setBudgetTablePreferences } = useAuth();
   const { isComparing, comparisonYear } = useComparison();
-  const { transactions: allTransactions, loading: transactionsLoading } = useTransactionsForYears(comparisonYear ? [activeYear, comparisonYear] : [activeYear]);
+  const { transactions, loading: transactionsLoading } = useTransactionsForYears(comparisonYear ? [activeYear, comparisonYear] : [activeYear]);
   const { toast } = useToast();
+  const isMobile = useIsMobile();
   const [currentMonth, setCurrentMonth] = useState(new Date().getMonth());
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<BudgetTableFilter>("all");
   const [sort, setSort] = useState<BudgetTableSort>("hierarchy");
   const [expandedCategoryIds, setExpandedCategoryIds] = useState<Set<string>>(new Set());
   const [selectedBudgetIds, setSelectedBudgetIds] = useState<Set<string>>(new Set());
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deleteScope, setDeleteScope] = useState<BudgetDeletionScope>("selected");
-  const [deleteYear, setDeleteYear] = useState<number | undefined>(activeYear);
-  const [deleteIds, setDeleteIds] = useState<string[]>([]);
-  const [deletePreview, setDeletePreview] = useState<{ count: number; years: number[]; allocationMinor: number; portalAssignmentCount: number; ids: string[] } | null>(null);
-  const [confirmation, setConfirmation] = useState("");
-  const [backupDownloaded, setBackupDownloaded] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  const systemYear = new Date().getFullYear();
-  const isReadOnly = activeYear < systemYear || isComparing;
+  const [editing, setEditing] = useState<{ open: boolean; budget: Budget | null }>({ open: false, budget: null });
+  const [deletion, setDeletion] = useState<BudgetDeletionRequest | null>(null);
+
+  const isReadOnly = activeYear < new Date().getFullYear() || isComparing;
+  const isYearly = budgetViewBasis === "yearly";
   const selectedDate = useMemo(() => new Date(activeYear, currentMonth, 1), [activeYear, currentMonth]);
-  const activeYearBudgets = useMemo(() => budgets.filter((budget) => budget.year === activeYear), [budgets, activeYear]);
-  const comparisonYearBudgets = useMemo(() => comparisonYear ? budgets.filter((budget) => budget.year === comparisonYear) : [], [budgets, comparisonYear]);
-  const budgetDetails = useMemo(() => getBudgetDetails({ activeBudgets: activeYearBudgets, comparisonBudgets: comparisonYearBudgets, transactions: allTransactions, categories, forDate: selectedDate, comparisonYear, viewBasis: budgetViewBasis }), [activeYearBudgets, allTransactions, categories, comparisonYear, comparisonYearBudgets, getBudgetDetails, selectedDate, budgetViewBasis]);
-  const tableRows = useMemo(() => buildBudgetTableRows(budgetDetails), [budgetDetails]);
-  const matchingRows = useMemo(() => sortBudgetTableRows(filterBudgetTableRows(tableRows, query, filter), sort), [filter, query, sort, tableRows]);
-  const visibleRows = useMemo(() => query.trim() ? matchingRows : visibleBudgetTableRows(matchingRows, expandedCategoryIds), [expandedCategoryIds, matchingRows, query]);
-  const selectableVisibleIds = useMemo(() => budgetTableSelectionIds(visibleRows), [visibleRows]);
-  const selectableMatchingIds = useMemo(() => budgetTableSelectionIds(matchingRows), [matchingRows]);
-  const roots = useMemo(() => tableRows.filter((row) => !row.parentCategoryId), [tableRows]);
-  const consolidatedAllocationMinor = roots.reduce((sum, row) => sum + row.effectiveAllocationMinor, 0);
-  const consolidatedSpendingMinor = roots.reduce((sum, row) => sum + (row.totalSpendingMinor ?? 0), 0);
-  const consolidatedRemainingMinor = consolidatedAllocationMinor - consolidatedSpendingMinor;
-  const consolidatedProgress = consolidatedAllocationMinor > 0 ? consolidatedSpendingMinor / consolidatedAllocationMinor * 100 : 0;
-  const reportingFrom = `${activeYear}-${String(currentMonth + 1).padStart(2, "0")}-01`;
-  const reportingTo = new Date(Date.UTC(activeYear, currentMonth + 1, 0)).toISOString().slice(0, 10);
-  const freshness = latestTransactionLedgerDate(allTransactions, { from: reportingFrom, to: budgetViewBasis === "yearly" ? `${activeYear}-12-31` : reportingTo });
-  const optionalColumns = [
-    ["budgeted", "Budgeted"], ["actual", "Actual"], ["remaining", "Remaining"], ["utilized", "Utilized"], ["status", "Status"], ["actions", "Actions"],
-  ] as const;
+  const activeYearBudgets = useMemo(() => budgets.filter((budget) => budget.year === activeYear), [activeYear, budgets]);
+  const comparisonYearBudgets = useMemo(
+    () => (comparisonYear ? budgets.filter((budget) => budget.year === comparisonYear) : []),
+    [budgets, comparisonYear],
+  );
+  const tableRows = useMemo(
+    () => buildBudgetTableRows(getBudgetDetails({
+      activeBudgets: activeYearBudgets,
+      comparisonBudgets: comparisonYearBudgets,
+      transactions,
+      categories,
+      forDate: selectedDate,
+      comparisonYear,
+      viewBasis: budgetViewBasis,
+    })),
+    [activeYearBudgets, budgetViewBasis, categories, comparisonYear, comparisonYearBudgets, getBudgetDetails, selectedDate, transactions],
+  );
+  const matchingRows = useMemo(
+    () => sortBudgetTableRows(filterBudgetTableRows(tableRows, query, filter), sort),
+    [filter, query, sort, tableRows],
+  );
+  const isFiltering = Boolean(query.trim()) || filter !== "all";
+  const visibleRows = useMemo(
+    () => (isFiltering ? matchingRows : visibleBudgetTableRows(matchingRows, expandedCategoryIds)),
+    [expandedCategoryIds, isFiltering, matchingRows],
+  );
+  const selectableIds = useMemo(() => budgetTableSelectionIds(visibleRows), [visibleRows]);
+
+  const period = useMemo(() => {
+    const month = String(currentMonth + 1).padStart(2, "0");
+    return isYearly
+      ? { from: `${activeYear}-01-01`, to: `${activeYear}-12-31` }
+      : { from: `${activeYear}-${month}-01`, to: new Date(Date.UTC(activeYear, currentMonth + 1, 0)).toISOString().slice(0, 10) };
+  }, [activeYear, currentMonth, isYearly]);
+  // Only top-level rows are added up, because a parent already includes its lines.
+  const totals = useMemo(() => {
+    const roots = tableRows.filter((row) => !row.parentCategoryId);
+    const allocationMinor = roots.reduce((sum, row) => sum + row.effectiveAllocationMinor, 0);
+    const spendingMinor = roots.reduce((sum, row) => sum + (row.totalSpendingMinor ?? 0), 0);
+    return {
+      allocationMinor,
+      spendingMinor,
+      remainingMinor: allocationMinor - spendingMinor,
+      progress: allocationMinor > 0 ? (spendingMinor / allocationMinor) * 100 : 0,
+    };
+  }, [tableRows]);
+  const freshness = latestTransactionLedgerDate(transactions, period);
 
   useEffect(() => {
-    const defaults = defaultExpandedCategoryIds(tableRows);
-    const persisted = new Set(budgetTablePreferences.expandedCategoryIds.filter((id) => tableRows.some((row) => row.categoryId === id)));
-    setExpandedCategoryIds(persisted.size ? persisted : defaults);
+    const saved = budgetTablePreferences.expandedCategoryIds.filter((id) => tableRows.some((row) => row.categoryId === id));
+    setExpandedCategoryIds(saved.length ? new Set(saved) : defaultExpandedCategoryIds(tableRows));
   }, [budgetTablePreferences.expandedCategoryIds, tableRows]);
 
+  // Never leave a budget selected that is no longer on screen.
   useEffect(() => {
-    setSelectedBudgetIds((current) => new Set([...current].filter((id) => budgets.some((budget) => budget.id === id))));
-  }, [budgets]);
-
-  const toggleExpanded = (categoryId: string) => {
-    setExpandedCategoryIds((current) => {
-      const next = new Set(current);
-      if (next.has(categoryId)) next.delete(categoryId); else next.add(categoryId);
-      void setBudgetTablePreferences({ expandedCategoryIds: [...next] }).catch(() => toast({ variant: "destructive", title: "View preference could not be saved", description: "The table remains usable, but this expansion change may not sync across devices." }));
-      return next;
+    setSelectedBudgetIds((current) => {
+      const next = new Set([...current].filter((id) => selectableIds.includes(id)));
+      return next.size === current.size ? current : next;
     });
+  }, [selectableIds]);
+
+  const saveView = (settings: Parameters<typeof setBudgetTablePreferences>[0]) => {
+    void setBudgetTablePreferences(settings).catch(() =>
+      toast({ variant: "destructive", title: "This view was not saved", description: "It still applies until you leave the page." }),
+    );
+  };
+  const setExpanded = (next: Set<string>) => {
+    setExpandedCategoryIds(next);
+    saveView({ expandedCategoryIds: [...next] });
   };
 
-  const handleSaveBudget = (values: BudgetFormValues, id?: string) => {
-    if (isReadOnly) return;
-    void (id ? updateBudget(id, values) : addBudget({ ...values, year: activeYear, isFavorite: false })).catch((error) => toast({ variant: "destructive", title: "Budget could not be saved", description: error instanceof Error ? error.message : "Check your connection and try again." }));
+  const downloadBudgets = (targets: Budget[], name: string) => {
+    const url = URL.createObjectURL(new Blob([exportBudgetsCsv(targets, categories)], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = name;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+  const downloadBackup = (targets: Budget[]) =>
+    downloadBudgets(targets, `ledgerly-budget-backup-${new Date().toISOString().slice(0, 10)}.csv`);
+
+  const editRow = (row: BudgetTableRow) => {
+    const budget = budgets.find((item) => item.id === row.sourceBudgetIds?.[0]);
+    if (budget) setEditing({ open: true, budget });
+  };
+  const saveBudget = async (values: BudgetFormValues, id?: string) => {
+    if (id) await updateBudget(id, values);
+    else await addBudget({ ...values, year: activeYear, isFavorite: false });
+    toast({ title: id ? "Budget updated" : "Budget added" });
   };
 
-  const downloadBackup = (targets: Budget[]) => {
-    const csv = exportBudgetsCsv(targets, categories);
-    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    const link = document.createElement("a"); link.href = url; link.download = `ledgerly-budget-backup-${new Date().toISOString().slice(0, 10)}.csv`; link.click(); URL.revokeObjectURL(url);
-    setBackupDownloaded(true);
-  };
+  if (budgetsLoading || categoriesLoading || transactionsLoading) {
+    return (
+      <div className="space-y-5" aria-busy="true" aria-label="Loading budgets">
+        <PageHeader title="Budgets" />
+        <Skeleton className="h-10 w-full" />
+        <Skeleton className="h-96 w-full" />
+      </div>
+    );
+  }
 
-  const loadDeletePreview = async (scope: BudgetDeletionScope, ids: string[] = [], year?: number) => {
-    if (!user) return;
-    setDeleteScope(scope); setDeleteIds(ids); setDeleteYear(year); setConfirmation(""); setBackupDownloaded(false); setDeletePreview(null); setDeleteOpen(true);
-    const token = await user.getIdToken();
-    const params = new URLSearchParams({ scope });
-    if (ids.length) params.set("selectedIds", ids.join(","));
-    if (year !== undefined) params.set("year", String(year));
-    const response = await fetch(`/api/budgets/bulk-delete?${params}`, { headers: { Authorization: `Bearer ${token}` } });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error ?? "Deletion preview failed.");
-    setDeletePreview(data);
-  };
+  return (
+    <div className="space-y-4">
+      <PageHeader
+        title="Budgets"
+        meta={<span>{formatFinancialFreshness(freshness, `No posted activity in ${isYearly ? activeYear : format(selectedDate, "MMMM yyyy")}`)}</span>}
+        actions={
+          <div className="flex flex-wrap gap-2">
+            <ImportBudgetsDialog isReadOnly={isReadOnly}>
+              <Button variant="outline" size="sm" disabled={isReadOnly}>Import budgets</Button>
+            </ImportBudgetsDialog>
+            <Button size="sm" disabled={isReadOnly} onClick={() => setEditing({ open: true, budget: null })}>New budget</Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" size="sm" className="px-2.5" aria-label="More budget actions"><MoreHorizontal className="h-4 w-4" /></Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem disabled={budgets.length === 0} onSelect={() => downloadBudgets(budgets, "ledgerly-budgets-export.csv")}>Export all budgets</DropdownMenuItem>
+                <DropdownMenuItem asChild><Link href="/settings/budget-access">Budget access</Link></DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem className="text-destructive" disabled={isReadOnly || activeYearBudgets.length === 0} onSelect={() => setDeletion({ scope: "year", ids: [], year: activeYear })}>Delete {activeYear} budgets…</DropdownMenuItem>
+                <DropdownMenuItem className="text-destructive" disabled={isReadOnly || budgets.length === 0} onSelect={() => setDeletion({ scope: "all", ids: [] })}>Delete every budget…</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        }
+      />
 
-  const openDeletion = (scope: BudgetDeletionScope, ids: string[] = [], year?: number) => {
-    void loadDeletePreview(scope, ids, year).catch((error) => toast({ variant: "destructive", title: "Deletion preview failed", description: error instanceof Error ? error.message : "Try again." }));
-  };
+      <div className="flex flex-wrap items-center gap-2">
+        <Segmented
+          label="Show amounts by"
+          value={budgetViewBasis}
+          options={[["monthly", "Monthly"], ["yearly", "Yearly"]] as const}
+          onChange={(value) => void setBudgetViewBasis(value)}
+        />
+        {isYearly ? (
+          <span className="px-2 font-semibold">{activeYear}</span>
+        ) : (
+          <div className="flex items-center">
+            <Button variant="ghost" size="icon" className="w-9" disabled={currentMonth === 0} onClick={() => setCurrentMonth((month) => month - 1)} aria-label="Previous month"><ChevronLeft className="h-4 w-4" /></Button>
+            <span className="text-center md:min-w-32 font-semibold" aria-live="polite">{format(selectedDate, "MMMM yyyy")}</span>
+            <Button variant="ghost" size="icon" className="w-9" disabled={currentMonth === 11} onClick={() => setCurrentMonth((month) => month + 1)} aria-label="Next month"><ChevronRight className="h-4 w-4" /></Button>
+          </div>
+        )}
+        <div className="flex w-full flex-wrap gap-2 lg:ml-auto lg:w-auto">
+          <div className="relative w-full md:w-auto md:flex-1 lg:w-56 lg:flex-none">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search categories" aria-label="Search budgets" className="pl-9" />
+          </div>
+          <select value={filter} onChange={(event) => setFilter(event.target.value as BudgetTableFilter)} aria-label="Filter budgets" className={cn(selectClass, "flex-1 md:flex-none")}>
+            {FILTERS.map(([value, label]) => (
+              <option key={value} value={value}>
+                {value === "all" ? label : `${label} (${tableRows.filter((row) => budgetTableMatchesFilter(row, value)).length})`}
+              </option>
+            ))}
+          </select>
+          <Popover>
+            <PopoverTrigger asChild><Button variant="outline">View</Button></PopoverTrigger>
+            <PopoverContent align="end" className="w-64 space-y-4">
+              <label className="block space-y-1 text-sm">
+                <span className="text-muted-foreground">Order by</span>
+                <select value={sort} onChange={(event) => setSort(event.target.value as BudgetTableSort)} className={cn(selectClass, "w-full")}>
+                  {SORTS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              </label>
+              <div className="flex gap-4 text-sm">
+                <button type="button" className="text-link" onClick={() => setExpanded(new Set(tableRows.map((row) => row.categoryId)))}>Expand all</button>
+                <button type="button" className="text-link" onClick={() => setExpanded(new Set(tableRows.filter((row) => !row.hasChildren).map((row) => row.categoryId)))}>Collapse all</button>
+              </div>
+              <fieldset className="hidden space-y-2 md:block">
+                <legend className="mb-1 text-sm text-muted-foreground">Columns</legend>
+                {COLUMNS.map(([id, label]) => (
+                  <label key={id} className="flex items-center gap-2 text-sm">
+                    <Checkbox
+                      checked={budgetTablePreferences.visibleColumns.includes(id)}
+                      onCheckedChange={(checked) => saveView({
+                        visibleColumns: checked === true
+                          ? [...budgetTablePreferences.visibleColumns, id]
+                          : budgetTablePreferences.visibleColumns.filter((column) => column !== id),
+                      })}
+                    />
+                    {label}
+                  </label>
+                ))}
+              </fieldset>
+            </PopoverContent>
+          </Popover>
+        </div>
+      </div>
 
-  const confirmDeletion = async () => {
-    if (!user || !deletePreview || !backupDownloaded || confirmation !== deletionConfirmationPhrase(deleteScope, deleteYear)) return;
-    setDeleting(true);
-    try {
-      const token = await user.getIdToken();
-      const response = await fetch("/api/budgets/bulk-delete", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ scope: deleteScope, selectedIds: deleteIds, year: deleteYear, expectedIds: deletePreview.ids, confirmation }) });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error ?? "Budget deletion failed.");
-      setDeleteOpen(false); setSelectedBudgetIds(new Set());
-      toast({ title: "Budgets deleted", description: `${data.deletedCount} budget record${data.deletedCount === 1 ? "" : "s"} deleted. ${data.updatedGrantCount ?? 0} Budget Portal assignment${data.updatedGrantCount === 1 ? "" : "s"} updated.` });
-    } catch (error) {
-      toast({ variant: "destructive", title: "Budgets were not fully deleted", description: error instanceof Error ? error.message : "Review the scope and retry." });
-    } finally { setDeleting(false); }
-  };
+      {activeYearBudgets.length > 0 && (isMobile || isFiltering) ? (
+        <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1 text-[0.9375rem] text-muted-foreground">
+          {isFiltering ? <span>All budgets:</span> : null}
+          <span>Budgeted <span className="tabular-nums text-foreground">{formatMoney(totals.allocationMinor / 100)}</span></span>
+          <span>Spent <span className="tabular-nums text-foreground">{formatMoney(totals.spendingMinor / 100)}</span></span>
+          <span>
+            Remaining{" "}
+            <span className={cn("tabular-nums text-foreground", totals.remainingMinor < 0 && "text-destructive")}>
+              {formatMoney(totals.remainingMinor / 100)}
+            </span>
+          </span>
+          <span><span className="tabular-nums text-foreground">{Math.round(totals.progress)}%</span> used</span>
+          {isFiltering ? (
+            <button type="button" className="text-link text-foreground" onClick={() => { setQuery(""); setFilter("all"); }}>Clear filters</button>
+          ) : null}
+        </div>
+      ) : null}
 
-  if (budgetsLoading || categoriesLoading || transactionsLoading) return <div className="p-6 text-sm text-muted-foreground">Loading budgets…</div>;
+      {selectedBudgetIds.size > 0 ? (
+        <div role="region" aria-label="Selected budgets" className="flex flex-wrap items-center gap-2 border-y border-rule bg-secondary px-3 py-2">
+          <p className="mr-2 text-sm font-semibold">{selectedBudgetIds.size} selected</p>
+          <Button size="sm" variant="outline" onClick={() => downloadBackup(activeYearBudgets.filter((budget) => selectedBudgetIds.has(budget.id)))}>Export</Button>
+          <Button size="sm" variant="outline" className="text-destructive hover:text-destructive" disabled={isReadOnly} onClick={() => setDeletion({ scope: "selected", ids: [...selectedBudgetIds] })}>Delete…</Button>
+          <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setSelectedBudgetIds(new Set())}>Clear selection</Button>
+        </div>
+      ) : null}
 
-  return <div className="space-y-5">
-    <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-      <div><h2 className="flex items-center gap-2 font-headline text-2xl font-bold tracking-tight"><Target className="h-6 w-6" />Budgets</h2><p className="text-muted-foreground">Manage approved allocations in a hierarchy for {activeYear}. Calculated parent totals are derived and never independent records.</p></div>
-      <div className="flex flex-wrap gap-2"><Button asChild variant="outline"><Link href="/settings/budget-access"><UsersRound className="mr-2 h-4 w-4" />Budget Access</Link></Button><ImportBudgetsDialog isReadOnly={isReadOnly}><Button variant="outline" disabled={isReadOnly}><FileUp className="mr-2 h-4 w-4" />Import</Button></ImportBudgetsDialog><ExportBudgetsButton isReadOnly={false}/><BudgetDialog onSave={handleSaveBudget} isReadOnly={isReadOnly}><Button disabled={isReadOnly}><PlusCircle className="mr-2 h-4 w-4" />New budget</Button></BudgetDialog></div>
+      {activeYearBudgets.length === 0 ? (
+        <p className="border-y border-rule py-8 text-[0.9375rem] text-muted-foreground">
+          No budgets for {activeYear} yet. Add one, or import a CSV.
+        </p>
+      ) : matchingRows.length === 0 ? (
+        <p className="border-y border-rule py-8 text-[0.9375rem] text-muted-foreground">No budgets match.</p>
+      ) : (
+        <BudgetTable
+          rows={visibleRows}
+          totals={isFiltering ? null : totals}
+          expandedCategoryIds={expandedCategoryIds}
+          selectedBudgetIds={selectedBudgetIds}
+          selectableIds={selectableIds}
+          visibleColumns={new Set(budgetTablePreferences.visibleColumns)}
+          isReadOnly={isReadOnly}
+          isMobile={isMobile}
+          onToggleExpanded={(id) => {
+            const next = new Set(expandedCategoryIds);
+            if (next.has(id)) next.delete(id);
+            else next.add(id);
+            setExpanded(next);
+          }}
+          onToggleSelected={(id) => setSelectedBudgetIds((current) => {
+            const next = new Set(current);
+            if (next.has(id)) next.delete(id);
+            else next.add(id);
+            return next;
+          })}
+          onToggleAll={(selected) => setSelectedBudgetIds(new Set(selected ? selectableIds : []))}
+          onEdit={editRow}
+          onFavorite={(row) => { const id = row.sourceBudgetIds?.[0]; if (id) void toggleFavoriteBudget(id); }}
+        />
+      )}
+
+      <BudgetDialog
+        open={editing.open}
+        onOpenChange={(open) => setEditing((current) => ({ ...current, open }))}
+        budget={editing.budget}
+        year={activeYear}
+        yearBudgets={activeYearBudgets}
+        categories={categories}
+        isReadOnly={isReadOnly}
+        onSave={saveBudget}
+        onDelete={(budget) => setDeletion({ scope: "selected", ids: [budget.id] })}
+      />
+      <DeleteBudgetsDialog
+        request={deletion}
+        budgets={budgets}
+        onClose={() => setDeletion(null)}
+        onDownloadBackup={downloadBackup}
+        onDeleted={({ deletedCount }) => {
+          setSelectedBudgetIds(new Set());
+          toast({ title: `${deletedCount} ${deletedCount === 1 ? "budget" : "budgets"} deleted` });
+        }}
+      />
     </div>
-    <Card><CardContent className="flex flex-col gap-3 p-4 lg:flex-row lg:items-center lg:justify-between"><div className="flex flex-wrap items-center gap-3"><span className="text-sm font-medium">View allocation as</span><RadioGroup value={budgetViewBasis} onValueChange={(value) => { if (value === "monthly" || value === "yearly") void setBudgetViewBasis(value); }} className="grid grid-cols-2 rounded-md border p-1" aria-label="Budget allocation view"><label className={cn("cursor-pointer rounded px-3 py-1.5 text-sm", budgetViewBasis === "monthly" && "bg-primary text-primary-foreground")}><RadioGroupItem value="monthly" className="sr-only"/>Monthly</label><label className={cn("cursor-pointer rounded px-3 py-1.5 text-sm", budgetViewBasis === "yearly" && "bg-primary text-primary-foreground")}><RadioGroupItem value="yearly" className="sr-only"/>Yearly</label></RadioGroup><span className="text-sm font-semibold">{budgetViewBasis === "yearly" ? activeYear : format(selectedDate, "MMMM yyyy")}</span></div><div className="flex items-center gap-2"><Button variant="outline" size="icon" disabled={budgetViewBasis === "yearly" || currentMonth === 0} onClick={() => setCurrentMonth((month) => Math.max(0, month - 1))} aria-label="View previous month"><ChevronLeft className="h-4 w-4"/></Button><Button variant="outline" size="icon" disabled={budgetViewBasis === "yearly" || currentMonth === 11} onClick={() => setCurrentMonth((month) => Math.min(11, month + 1))} aria-label="View next month"><ChevronRight className="h-4 w-4"/></Button></div></CardContent></Card>
-    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5"><Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">Total budgeted</p><p className="text-xl font-semibold">{new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(consolidatedAllocationMinor / 100)}</p></CardContent></Card><Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">Actual spending</p><p className="text-xl font-semibold">{new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(consolidatedSpendingMinor / 100)}</p></CardContent></Card><Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">Remaining</p><p className={cn("text-xl font-semibold", consolidatedRemainingMinor < 0 && "text-destructive")}>{new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(consolidatedRemainingMinor / 100)}</p></CardContent></Card><Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">Utilized</p><p className="text-xl font-semibold">{consolidatedProgress.toFixed(1)}%</p></CardContent></Card><Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">Financial freshness</p><p className="text-sm font-medium">{formatFinancialFreshness(freshness)}</p></CardContent></Card></div>
-    <Card><CardContent className="space-y-3 p-4"><div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between"><div className="flex flex-1 flex-wrap gap-2"><div className="relative min-w-[16rem] flex-1"><Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground"/><Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search categories, paths, or numbers" className="pl-9" aria-label="Search budgets"/></div><select value={filter} onChange={(event) => setFilter(event.target.value as BudgetTableFilter)} className="h-10 rounded-md border bg-background px-3 text-sm" aria-label="Filter budgets"><option value="all">All categories</option><option value="assigned">Assigned budgets</option><option value="unassigned">Unassigned categories</option><option value="over-budget">Over budget</option><option value="under-budget">Under budget</option><option value="overallocated">Overallocated parents</option><option value="unallocated">Unallocated funds</option><option value="zero">Zero-dollar budgets</option><option value="calculated">Calculated totals</option><option value="explicit">Explicit allocations</option></select><select value={sort} onChange={(event) => setSort(event.target.value as BudgetTableSort)} className="h-10 rounded-md border bg-background px-3 text-sm" aria-label="Sort budgets"><option value="hierarchy">Category hierarchy</option><option value="name">Category name</option><option value="budgeted">Budgeted amount</option><option value="actual">Actual spending</option><option value="remaining">Remaining</option><option value="utilized">Percentage utilized</option></select></div><div className="flex flex-wrap items-center gap-2"><Button variant="outline" size="sm" onClick={() => { const next = new Set(tableRows.map((row) => row.categoryId)); setExpandedCategoryIds(next); void setBudgetTablePreferences({ expandedCategoryIds: [...next] }); }}><ChevronDown className="mr-1 h-4 w-4"/>Expand all</Button><Button variant="outline" size="sm" onClick={() => { setExpandedCategoryIds(new Set()); void setBudgetTablePreferences({ expandedCategoryIds: [] }); }}><ChevronRight className="mr-1 h-4 w-4"/>Collapse all</Button><select value={budgetTablePreferences.density} onChange={(event) => void setBudgetTablePreferences({ density: event.target.value as "compact" | "comfortable" })} className="h-9 rounded-md border bg-background px-2 text-sm" aria-label="Table density"><option value="comfortable">Comfortable rows</option><option value="compact">Compact rows</option></select><span className="text-xs text-muted-foreground"><SlidersHorizontal className="mr-1 inline h-3 w-3"/>Columns</span>{optionalColumns.map(([id, label]) => <label key={id} className="flex items-center gap-1 text-xs"><Checkbox checked={budgetTablePreferences.visibleColumns.includes(id)} onCheckedChange={(checked) => { const next = checked ? [...budgetTablePreferences.visibleColumns, id] : budgetTablePreferences.visibleColumns.filter((column) => column !== id); void setBudgetTablePreferences({ visibleColumns: next }); }} aria-label={`Show ${label} column`}/>{label}</label>)}</div></div>{selectedBudgetIds.size > 0 && <div className="flex flex-wrap items-center gap-2 rounded-md border border-primary/30 bg-primary/5 p-3 text-sm"><strong>{selectedBudgetIds.size} budget record{selectedBudgetIds.size === 1 ? "" : "s"} selected</strong><Button size="sm" variant="outline" onClick={() => { const targets = activeYearBudgets.filter((budget) => selectedBudgetIds.has(budget.id)); downloadBackup(targets); }}> <Download className="mr-1 h-4 w-4"/>Export selected</Button><Button size="sm" variant="destructive" disabled={isReadOnly} onClick={() => openDeletion("selected", [...selectedBudgetIds])}><Trash2 className="mr-1 h-4 w-4"/>Delete selected</Button><Button size="sm" variant="ghost" onClick={() => setSelectedBudgetIds(new Set())}>Clear</Button></div>}{budgets.length > 0 && <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground"><label className="flex items-center gap-2"><Checkbox checked={selectableVisibleIds.length > 0 && selectableVisibleIds.every((id) => selectedBudgetIds.has(id))} onCheckedChange={(checked) => setSelectedBudgetIds((current) => { const next = new Set(current); selectableVisibleIds.forEach((id) => checked ? next.add(id) : next.delete(id)); return next; })} disabled={isReadOnly || selectableVisibleIds.length === 0}/>Select visible</label><Button variant="ghost" size="sm" onClick={() => setSelectedBudgetIds(new Set(selectableMatchingIds))} disabled={selectableMatchingIds.length === 0}>Select all matching filters</Button><Button variant="ghost" size="sm" onClick={() => openDeletion("year", [], activeYear)} disabled={isReadOnly}>Delete {activeYear} budgets</Button><Button variant="ghost" size="sm" className="text-destructive" onClick={() => openDeletion("all", [], undefined)} disabled={isReadOnly}>Delete all budgets</Button></div>}</CardContent></Card>
-    {activeYearBudgets.length === 0 ? <Card className="p-10 text-center"><Target className="mx-auto h-10 w-10 text-muted-foreground"/><h3 className="mt-3 font-semibold">No budgets for {activeYear}</h3><p className="mt-1 text-sm text-muted-foreground">Create a budget or import a CSV. Your transactions, categories, and accounts remain available.</p><div className="mt-4 flex justify-center gap-2"><BudgetDialog onSave={handleSaveBudget} isReadOnly={isReadOnly}><Button disabled={isReadOnly}><PlusCircle className="mr-2 h-4 w-4"/>Create budget</Button></BudgetDialog><ImportBudgetsDialog isReadOnly={isReadOnly}><Button variant="outline" disabled={isReadOnly}><FileUp className="mr-2 h-4 w-4"/>Import CSV</Button></ImportBudgetsDialog></div></Card> : matchingRows.length === 0 ? <Card className="p-10 text-center text-sm text-muted-foreground">No categories match this search or filter.</Card> : <BudgetTable rows={visibleRows} expandedCategoryIds={expandedCategoryIds} selectedBudgetIds={selectedBudgetIds} visibleColumns={new Set(budgetTablePreferences.visibleColumns)} density={budgetTablePreferences.density} viewBasis={budgetViewBasis} isReadOnly={isReadOnly} onToggleExpanded={toggleExpanded} onToggleSelected={(id) => setSelectedBudgetIds((current) => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; })} renderEdit={(row) => <BudgetDialog budget={row} onSave={handleSaveBudget} isReadOnly={isReadOnly}><Button variant="ghost" size="icon" disabled={isReadOnly || row.isCalculated || (row.sourceBudgetIds?.length ?? 0) !== 1} aria-label={`Edit ${row.leafName} budget`}><Edit className="h-4 w-4"/></Button></BudgetDialog>} onDelete={(row) => openDeletion("selected", row.sourceBudgetIds ?? [])} onFavorite={(row) => { const id = row.sourceBudgetIds?.[0]; if (id) void toggleFavoriteBudget(id); }}/>}
-    <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}><DialogContent><DialogHeader><DialogTitle>Confirm budget deletion</DialogTitle><DialogDescription>This action affects budget records only. Transactions, categories, accounts, receipts, and unrelated settings will remain unchanged.</DialogDescription></DialogHeader>{deletePreview ? <div className="space-y-3 text-sm"><p><strong>Scope:</strong> {deleteScope === "all" ? "All budgets in this workspace" : deleteScope === "year" ? `Budgets for ${deleteYear}` : "Selected budgets"}</p><p><strong>Records:</strong> {deletePreview.count}</p><p><strong>Financial years:</strong> {deletePreview.years.join(", ") || "None"}</p><p><strong>Allocation removed:</strong> {new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(deletePreview.allocationMinor / 100)}</p><p><strong>Budget Portal assignments:</strong> {deletePreview.portalAssignmentCount}. Referenced records will be removed from those assignments; empty assignments are revoked.</p><p className="text-muted-foreground">A CSV backup is required before deletion. CSV backup restores allocations and identifiers, but not Budget Portal permissions.</p><Button variant="outline" onClick={() => downloadBackup(deletionTargetBudgets(budgets, deleteScope, deleteIds, deleteYear))}><Download className="mr-2 h-4 w-4"/>Download backup</Button><Input value={confirmation} onChange={(event) => setConfirmation(event.target.value)} placeholder={deletionConfirmationPhrase(deleteScope, deleteYear)} aria-label="Deletion confirmation phrase"/><p className="text-xs text-muted-foreground">Type <code>{deletionConfirmationPhrase(deleteScope, deleteYear)}</code> to continue.</p></div> : <p className="text-sm text-muted-foreground">Loading a fresh deletion preview…</p>}<DialogFooter><Button variant="outline" onClick={() => setDeleteOpen(false)}>Cancel</Button><Button variant="destructive" disabled={!deletePreview || !backupDownloaded || confirmation !== deletionConfirmationPhrase(deleteScope, deleteYear) || deleting} onClick={() => void confirmDeletion()}>{deleting ? "Deleting…" : "Delete budgets"}</Button></DialogFooter></DialogContent></Dialog>
-  </div>;
+  );
 }
 
 function BudgetsPageContent() {
@@ -381,31 +369,12 @@ function BudgetsPageContent() {
 
   if (budgetingMode === "tracking") {
     return (
-      <div className="space-y-6">
-        <Card className="border-primary/30 bg-secondary/30">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <WalletCards className="h-5 w-5" />
-              Want to assign actual money to specific purposes?
-            </CardTitle>
-            <CardDescription>
-              Envelope budgeting builds on your accounts and linked transfers.
-              Your existing category budgets and reports stay intact.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-2 sm:flex-row">
-            <Button onClick={() => void setBudgetingMode("envelope")}>
-              Set up envelope budgeting
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => void setBudgetingMode("hybrid")}
-            >
-              Use envelopes and spending limits
-            </Button>
-          </CardContent>
-        </Card>
+      <div className="space-y-8">
         <BudgetTableManagementView />
+        <p className="border-t border-rule pt-4 text-[0.9375rem] text-muted-foreground">
+          You are tracking spending against limits. You can also set real money aside in envelopes.{" "}
+          <Link href="/settings#budgeting-method" className="text-link text-foreground">Change budgeting method</Link>
+        </p>
       </div>
     );
   }

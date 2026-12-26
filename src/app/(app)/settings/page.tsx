@@ -416,7 +416,7 @@ export default function SettingsPage() {
                     </div>
                 </CardContent>
                 </Card>
-                <Card>
+                <Card id="budgeting-method" className="scroll-mt-20">
                     <CardHeader className="p-4 sm:p-6">
                         <CardTitle>Budgeting Method</CardTitle>
                         <CardDescription>
