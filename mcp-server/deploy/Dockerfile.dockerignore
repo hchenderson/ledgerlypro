@@ -1,0 +1,7 @@
+*
+!mcp-server
+!src
+mcp-server/node_modules
+mcp-server/dist
+mcp-server/.local
+mcp-server/.env*

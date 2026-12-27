@@ -29,7 +29,9 @@
     "stdio": "node dist/main-stdio.js",
     "server": "node dist/main-ctl.js",
     "token": "node dist/main-token.js",
-    "test": "npm run build --silent && vitest run --project unit",
+    "demo": "node scripts/demo.mjs",
+    "measure": "node scripts/measure.mjs",
+    "test": "npm run build --silent && TZ=UTC vitest run --project unit",
     "test:emulator": "firebase emulators:exec --config emulator/firebase.json --project demo-ledgerly-mcp --only auth,firestore \"vitest run --project emulator\""
   }
 }

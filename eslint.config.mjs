@@ -7,7 +7,7 @@ const directory = path.dirname(filename);
 const compat = new FlatCompat({ baseDirectory: directory });
 
 const config = [
-  { ignores: [".next/**", "node_modules/**", "next-env.d.ts", "public/sw.js", "public/workbox-*.js"] },
+  { ignores: [".next/**", "node_modules/**", "next-env.d.ts", "public/sw.js", "public/workbox-*.js", "mcp-server/**"] },
   ...compat.extends("next/core-web-vitals", "next/typescript"),
   {
     rules: {
