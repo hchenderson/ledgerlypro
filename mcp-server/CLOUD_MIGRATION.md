@@ -1,8 +1,12 @@
 # Putting it online
 
-Target: `https://mcp.ledgerly.business/mcp`. **Deployed on 2026-12-26 with made-up books only**, with the owner's approval. The address `mcp.ledgerly.business` and the sign-in page are on. Anyone with a Ledgerly account can connect, and sees made-up books. Discovery, refusals, the page and the certificate were checked online. A complete sign-in through the real WorkOS has not been tried yet.
+Target: `https://mcp.ledgerly.business/mcp`. **Live at `https://mcp.ledgerly.business/mcp`.** Deployed with made-up books on 2026-12-26 and switched to real books on 2026-12-27, each with the owner's approval. Only the owner's account is allowed. A full sign-in through the real WorkOS worked with made-up books.
 
-What exists in `ledgerly-pro`: Cloud Run service `ledgerly-mcp` (us-central1), service account `ledgerly-mcp` with no project roles, Artifact Registry repository `ledgerly-mcp`, Hosting site `ledgerly-mcp` (<https://ledgerly-mcp.web.app>), and the secret `ledgerly-mcp-workos-key`, which that service account is granted. The live app's service, `studio`, was not touched.
+Checked on 2026-12-27, running as the server's own account: it can use the `ledgerly-mcp` database, and Google refuses it any read of the main one.
+
+WorkOS is still in its Staging environment, which WorkOS says is for testing only. **Move to its Production environment before allowing anyone else.** That needs a card on file and new settings and key.
+
+What exists in `ledgerly-pro`: Cloud Run service `ledgerly-mcp` (us-central1), service account `ledgerly-mcp` with one role limited to the database below, Artifact Registry repository `ledgerly-mcp`, Hosting site `ledgerly-mcp` (<https://ledgerly-mcp.web.app>), the closed Firestore database `ledgerly-mcp` (rules in `deploy/signin-database`), and the secrets `ledgerly-mcp-workos-key` and `ledgerly-mcp-signin-key`, which that service account is granted. The live app's service, `studio`, was not touched.
 
 To rebuild, copy `mcp-server`, `src/lib` and `src/types` out with `git archive`, so nothing private is uploaded, then run `gcloud builds submit` with `deploy/cloudbuild.yaml`. Deploy the Hosting site from `deploy/hosting`.
 

@@ -8,7 +8,7 @@ Every tool call checks the credential again, then the permission for that tool, 
 |---|---|---|
 | `local` (default) | Clients on this Mac | Random token made by `npm run token`. Only its SHA-256 hash is stored. Has a user, scopes, an expiry (30 days unless set, 365 at most) and can be revoked at once. |
 | `firebase` | Emulator tests only | Checks a Firebase ID token, including revoked and disabled users, and refuses Budget Portal viewers. Not allowed with a real project: an ID token is issued for the Ledgerly app, not for this server, and MCP does not allow passing such tokens through. |
-| `oauth` | The hosted server, built but not deployed | Checks a signed access token's issuer, audience, expiry and signature, and refuses tokens for software agents. With real books it also needs that person's saved sign-in, so disconnecting refuses every AI app at once. WorkOS issues the tokens. See CLOUD_MIGRATION.md. |
+| `oauth` | The hosted server | Checks a signed access token's issuer, audience, expiry and signature, and refuses tokens for software agents. With real books it also needs that person's saved sign-in, so disconnecting refuses every AI app at once. WorkOS issues the tokens. See CLOUD_MIGRATION.md. |
 
 Scopes: `accounts:read`, `transactions:read`, `budgets:read`, `categories:read`, `reports:read`, `recurring:read`. There are no write scopes. `reports:read` also reveals account names and starting and ending balances, because reports contain them.
 
@@ -45,7 +45,7 @@ A bank description could contain "ignore your instructions". The server returns 
 ## Hosted sign-ins
 
 - Saved with AES-256-GCM, tied to the person's ID, under a name that does not show it. The key is kept apart in Secret Manager. They stop working after 90 days.
-- **Someone holding both the key and the database could act as those people in Ledgerly**, including editing. That is the main risk of hosting, and why few people should have access to either.
+- **Someone holding both the key and the database could act as those people in Ledgerly**, including editing. That is the main risk of hosting, and why few people should have access to either. Anyone with Editor access to the Google project could probably reach both.
 - The sign-in is saved when WorkOS accepts it, just before the consent page. If the person then says no, the encrypted record stays until they use `/disconnect` or 90 days pass, but no AI app can use it.
 - A disabled user or changed password is noticed within about 5 minutes.
 - A sign-in link sent to someone else should fail, because WorkOS requires the browser that started it. This relies on WorkOS and must be tried against the real service.

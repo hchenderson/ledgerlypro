@@ -1,0 +1,1 @@
+{ "firestore": { "database": "ledgerly-mcp", "rules": "closed.rules" } }

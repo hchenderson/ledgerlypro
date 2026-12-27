@@ -1,6 +1,6 @@
 # Handoff
 
-**State:** working local proof of concept, read-only. It answers from made-up books, or from the real books of whoever signs in to Ledgerly on the Mac. Branch `claude/mcp-server`, on GitHub. Not merged. The hosted version is deployed with made-up books, at `https://mcp.ledgerly.business/mcp` (CLOUD_MIGRATION.md).
+**State:** working local proof of concept, read-only. It answers from made-up books, or from the real books of whoever signs in to Ledgerly on the Mac. Branch `claude/mcp-server`, on GitHub. Not merged. The hosted version is live with real books for the owner only, at `https://mcp.ledgerly.business/mcp` (CLOUD_MIGRATION.md).
 
 This GitHub repository is public, and merging to `main` deploys the Ledgerly app.
 
