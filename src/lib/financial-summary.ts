@@ -56,6 +56,31 @@ export function financialReportingTransactions(
   );
 }
 
+/**
+ * True for a confirmed refund after it has been turned into a reporting line.
+ * The line is typed as an expense, but the money came into the account.
+ */
+export function isRefundReportingLine(
+  transaction: Pick<Transaction, "type" | "refundOfTransactionId" | "refundStatus">,
+): boolean {
+  return (
+    transaction.type === "expense" &&
+    Boolean(transaction.refundOfTransactionId) &&
+    transaction.refundStatus === "confirmed"
+  );
+}
+
+/** Whether a reporting line took money out of its account. */
+export function isOutgoingReportingLine(
+  transaction: Pick<
+    Transaction,
+    "type" | "transferDirection" | "refundOfTransactionId" | "refundStatus"
+  >,
+): boolean {
+  if (transaction.type === "transfer") return transaction.transferDirection === "out";
+  return transaction.type === "expense" && !isRefundReportingLine(transaction);
+}
+
 export function filterTransactionsByDateRange(
   transactions: Transaction[],
   range?: FinancialDateRange

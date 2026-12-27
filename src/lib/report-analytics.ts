@@ -38,6 +38,7 @@ import { buildFinancialCategoryBreakdown } from "@/lib/financial-category-breakd
 import {
   parseTransactionDate,
   financialTransactionAmount,
+  isRefundReportingLine,
   type FinancialDateRange,
 } from "@/lib/financial-summary";
 import type { Account, Budget, Category, Transaction } from "@/types";
@@ -594,6 +595,12 @@ export function computeCategoryMovement(
     .sort((a, b) => Math.abs(b.change) - Math.abs(a.change));
 }
 
+/** Account effect of a report line, which may be a refund typed as an expense. */
+function reportLineBalanceDelta(transaction: Transaction): number {
+  const delta = transactionBalanceDelta(transaction);
+  return isRefundReportingLine(transaction) ? -delta : delta;
+}
+
 export function computeReportBalances(
   allTransactions: Transaction[],
   accounts: Account[],
@@ -622,7 +629,7 @@ export function computeReportBalances(
     scopedDeltasByAccount.set(
       accountId,
       (scopedDeltasByAccount.get(accountId) ?? 0) +
-        transactionBalanceDelta(transaction),
+        reportLineBalanceDelta(transaction),
     );
   }
   const accountsSummary = selected.map((account) => {
@@ -655,7 +662,7 @@ export function computeReportBalances(
     const key = format(date, "yyyy-MM-dd");
     deltasByDay.set(
       key,
-      (deltasByDay.get(key) ?? 0) + transactionBalanceDelta(transaction),
+      (deltasByDay.get(key) ?? 0) + reportLineBalanceDelta(transaction),
     );
   }
   let running = startingBalance;

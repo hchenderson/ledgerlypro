@@ -9,6 +9,7 @@ import {
   filterReportTransactions,
   type ReportFilterConfiguration,
 } from "./report-analytics";
+import { isOutgoingReportingLine } from "./financial-summary";
 import type { Account, Budget, Category, Transaction } from "@/types";
 import {
   buildComparisonDateRanges,
@@ -259,6 +260,86 @@ describe("report analytics", () => {
     expect(balances.startingBalance).toBe(1_000);
     expect(balances.change).toBe(2_550);
     expect(balances.endingBalance).toBe(3_550);
+  });
+
+  describe("confirmed refunds in account balances", () => {
+    const refundLink = {
+      refundOfTransactionId: "purchase",
+      refundStatus: "confirmed" as const,
+    };
+    const purchase = transaction("purchase", "2026-01-05", 100, "expense", "Food", {
+      categoryId: "food",
+    });
+    const refund = transaction("refund", "2026-01-10", 40, "income", "Food", {
+      categoryId: "food",
+      ...refundLink,
+    });
+    const reportBalances = (
+      rows: Transaction[],
+      reportFilters: ReportFilterConfiguration = filters,
+    ) =>
+      computeReportBalances(
+        rows,
+        [account],
+        range,
+        [],
+        filterReportTransactions(rows, range, reportFilters, categories, account.id),
+      );
+
+    it("adds the refund back to the ending and daily balances", () => {
+      const balances = reportBalances([purchase, refund]);
+
+      // $1,000 - $100 + $40
+      expect(balances.endingBalance).toBe(940);
+      expect(balances.change).toBe(-60);
+      expect(balances.accounts[0].endingBalance).toBe(940);
+      expect(balances.lowestBalance).toBe(900);
+      expect(balances.daily.at(-1)?.balance).toBe(940);
+      expect(balances.endingBalance).toBe(
+        computeReportBalances([purchase, refund], [account], range, []).endingBalance,
+      );
+    });
+
+    it("adds every line of a refund on a split purchase", () => {
+      const splitRefund: Transaction = {
+        ...refund,
+        category: "Refund allocation",
+        categoryId: undefined,
+        allocations: [
+          { id: "a", category: "Food", categoryId: "food", amount: 25 },
+          { id: "b", category: "Housing", categoryId: "housing", amount: 15 },
+        ],
+      };
+
+      expect(reportBalances([purchase, splitRefund]).endingBalance).toBe(940);
+      expect(
+        reportBalances([purchase, splitRefund], {
+          ...filters,
+          excludedCategoryKeys: ["expense:housing"],
+        }).endingBalance,
+      ).toBe(925);
+    });
+
+    it("lists a refund as money in and the purchase as money out", () => {
+      const lines = filterReportTransactions([purchase, refund], range, filters, categories, account.id);
+
+      expect(lines.map((line) => [line.id, isOutgoingReportingLine(line)])).toEqual([
+        ["purchase", true],
+        ["refund", false],
+      ]);
+    });
+
+    it("still adds a refund that needs review, and ignores a pending one", () => {
+      expect(
+        reportBalances([purchase, { ...refund, refundStatus: "exception" }]).endingBalance,
+      ).toBe(940);
+      expect(
+        reportBalances([purchase, { ...refund, postingStatus: "pending" }], {
+          ...filters,
+          includePending: true,
+        }).endingBalance,
+      ).toBe(900);
+    });
   });
 
   it("counts a paired internal transfer once in total money moved", () => {
