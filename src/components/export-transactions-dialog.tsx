@@ -25,11 +25,9 @@ import { Input } from "./ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 import { RadioGroup, RadioGroupItem } from "./ui/radio-group";
 import { useAccounts } from "@/hooks/use-accounts";
-import { transactionDateToDate, transactionLedgerDate } from "@/lib/ledger-date";
-import {
-  expandTransactionsForReporting,
-  sourceTransactionId,
-} from "@/lib/transaction-allocations";
+import { transactionDateToDate } from "@/lib/ledger-date";
+import { expandTransactionsForReporting } from "@/lib/transaction-allocations";
+import { buildTransactionExportRows } from "@/lib/transaction-export";
 
 interface ExportTransactionsDialogProps {
   transactions: Transaction[];
@@ -147,20 +145,7 @@ export function ExportTransactionsDialog({
         return;
       }
 
-      const exportData = expandTransactionsForReporting(filteredTransactions).map(transaction => ({
-        "Source Transaction ID": sourceTransactionId(transaction),
-        "Allocation ID": transaction.allocationId ?? "",
-        Date: transaction.date ? transactionLedgerDate(transaction) : '',
-        Description: transaction.description || '',
-        Account: getAccountName(transaction.accountId),
-        Category: transaction.category || '',
-        Type: transaction.type || '',
-        Direction:
-          transaction.type === "transfer"
-            ? transaction.transferDirection ?? ""
-            : "",
-        Amount: transaction.amount || 0,
-      }));
+      const exportData = buildTransactionExportRows(filteredTransactions, getAccountName);
 
       const { default: Papa } = await import("papaparse");
       const csv = Papa.unparse(exportData);
