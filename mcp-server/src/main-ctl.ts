@@ -4,7 +4,9 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { loadConfig, PACKAGE_ROOT } from "./config";
+import { loadEnvFile } from "./env-file";
 
+loadEnvFile();
 const config = loadConfig();
 const pidFile = path.join(config.stateDir, "server.pid");
 const logFile = path.join(config.stateDir, "server.log");

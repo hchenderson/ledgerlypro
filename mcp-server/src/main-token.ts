@@ -5,6 +5,7 @@ import { parseArgs } from "node:util";
 import { LocalTokenStore } from "./auth/local-tokens";
 import { isScope, SCOPES } from "./auth/scopes";
 import { loadConfig } from "./config";
+import { loadEnvFile } from "./env-file";
 import { DEMO_OWNER } from "./data/synthetic";
 
 const USAGE = `Usage:
@@ -19,6 +20,7 @@ function main() {
     allowPositionals: true,
     options: { user: { type: "string" }, label: { type: "string" }, scopes: { type: "string" }, days: { type: "string" }, file: { type: "string" } },
   });
+  loadEnvFile();
   const config = loadConfig();
   const store = new LocalTokenStore(config.stateDir);
   if (command === "create") {

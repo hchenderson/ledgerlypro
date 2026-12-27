@@ -1,9 +1,11 @@
 import { ConfigError, loadConfig } from "./config";
+import { loadEnvFile } from "./env-file";
 import { createHttpServer } from "./http/server";
 import { errorKind, FileAuditLog, logLine, StderrAuditLog } from "./ops/audit";
 import { buildRuntime } from "./runtime";
 
 async function main() {
+  loadEnvFile();
   const config = loadConfig();
   const audit = process.env.LEDGERLY_MCP_CONTAINER === "true" ? new StderrAuditLog() : new FileAuditLog(config.stateDir);
   const { server, close } = createHttpServer({ config, audit, ...(await buildRuntime(config)) });

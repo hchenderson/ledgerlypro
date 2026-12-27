@@ -3,11 +3,13 @@ import { serveStdio } from "@modelcontextprotocol/server/stdio";
 
 import { unauthenticated } from "./auth/principal";
 import { ConfigError, loadConfig } from "./config";
+import { loadEnvFile } from "./env-file";
 import { createLedgerlyServer } from "./mcp-server";
 import { errorKind, FileAuditLog, logLine } from "./ops/audit";
 import { buildRuntime } from "./runtime";
 
 async function main() {
+  loadEnvFile();
   const config = loadConfig();
   const audit = new FileAuditLog(config.stateDir);
   const { ledgers, verifier } = await buildRuntime(config);
