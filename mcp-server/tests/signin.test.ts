@@ -1,7 +1,7 @@
 import http from "node:http";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { openSignIn, parseWebConfig } from "../src/auth/signin-server";
+import { openSignIn, parseWebConfig, SignInRefused } from "../src/auth/signin-server";
 import { decode } from "../src/data/signed-in-source";
 
 const config = { apiKey: "public-key", authDomain: "demo.firebaseapp.com", projectId: "demo" };
@@ -30,7 +30,7 @@ describe("sign-in page", () => {
     const page = await send("GET", pathname);
     expect(page.status).toBe(200);
     expect(page.headers["content-security-policy"]).toContain("default-src 'none'");
-    expect(await send("POST", post, good, body)).toMatchObject({ status: 200, text: '{"name":"me@example.test"}' });
+    expect(await send("POST", post, good, body)).toMatchObject({ status: 200, text: '{"message":"Connected as me@example.test. You can close this page."}' });
     expect(accept).toHaveBeenCalledWith("a-refresh-token");
     expect(await done).toBe("me@example.test");
   });
@@ -49,7 +49,7 @@ describe("sign-in page", () => {
   });
 
   it("lets the person try again after a refusal", async () => {
-    const { send, good, post, done } = await open(vi.fn(async () => "me").mockRejectedValueOnce(new Error("Budget Portal viewers cannot connect AI apps.")));
+    const { send, good, post, done } = await open(vi.fn(async () => "me").mockRejectedValueOnce(new SignInRefused("Budget Portal viewers cannot connect AI apps.")));
     expect(await send("POST", post, good, body)).toMatchObject({ status: 400, text: '{"error":"Budget Portal viewers cannot connect AI apps."}' });
     expect((await send("POST", post, good, body)).status).toBe(200);
     expect(await done).toBe("me");

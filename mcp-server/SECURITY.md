@@ -8,7 +8,7 @@ Every tool call checks the credential again, then the permission for that tool, 
 |---|---|---|
 | `local` (default) | Clients on this Mac | Random token made by `npm run token`. Only its SHA-256 hash is stored. Has a user, scopes, an expiry (30 days unless set, 365 at most) and can be revoked at once. |
 | `firebase` | Emulator tests only | Checks a Firebase ID token, including revoked and disabled users, and refuses Budget Portal viewers. Not allowed with a real project: an ID token is issued for the Ledgerly app, not for this server, and MCP does not allow passing such tokens through. |
-| `oauth` | A future hosted server | Checks a signed access token's issuer, audience, expiry and signature, then asks Firebase whether the user is disabled or signed out everywhere. Publishes the metadata clients need to find the sign-in service. That sign-in service does not exist yet. See CLOUD_MIGRATION.md. |
+| `oauth` | The hosted server, built but not deployed | Checks a signed access token's issuer, audience, expiry and signature, and refuses tokens for software agents. With real books it also needs that person's saved sign-in, so disconnecting refuses every AI app at once. WorkOS issues the tokens. See CLOUD_MIGRATION.md. |
 
 Scopes: `accounts:read`, `transactions:read`, `budgets:read`, `categories:read`, `reports:read`, `recurring:read`. There are no write scopes. `reports:read` also reveals account names and starting and ending balances, because reports contain them.
 
@@ -21,11 +21,11 @@ Real books on this Mac are read as the person who signed in to Ledgerly, so Ledg
 - The uid must be letters, digits, `_` or `-`, so it cannot change the path.
 - Loaded records are cached per uid, in memory only, for a short time.
 - The client token, the saved sign-in and Google's answer must all name the same person.
-- The Admin SDK, which the rules do not limit, is used only with the emulator and by a future hosted server. There, `LEDGERLY_ALLOWED_UIDS` must name each allowed user.
+- The Admin SDK, which the rules do not limit, reads books only in the emulator. The hosted server also reads as the signed-in person, and `LEDGERLY_ALLOWED_UIDS` must name each allowed user.
 
 ## Why nothing can be written
 
-There is no write tool and no code that calls a Firestore or Auth write method (a test scans for this). The build fails if anything imports Ledgerly's write-capable server files. The signed-in reader sends only two kinds of request, a query and a single get. **Limit:** the person's sign-in itself could edit their books, as it can in the app. Read-only comes from this server having no code that writes.
+There is no write tool and no code that writes to the books or to Auth (a test scans for this). The one file that writes to a database, `src/auth/signin-vault.ts`, stores encrypted sign-ins in a separate database. The build fails if anything imports Ledgerly's write-capable server files. The signed-in reader sends only two kinds of request, a query and a single get. **Limit:** the person's sign-in itself could edit their books, as it can in the app. Read-only comes from this server having no code that writes.
 
 ## Text inside records
 
@@ -42,7 +42,16 @@ A bank description could contain "ignore your instructions". The server returns 
 - Answers go to the AI provider whose app asked. Its privacy settings then apply.
 - `npm audit` reports 8 moderate issues in packages that `firebase-admin` brings in for Google Cloud Storage, which this server does not use.
 
-## Real books
+## Hosted sign-ins
+
+- Saved with AES-256-GCM, tied to the person's ID, under a name that does not show it. The key is kept apart in Secret Manager. They stop working after 90 days.
+- **Someone holding both the key and the database could act as those people in Ledgerly**, including editing. That is the main risk of hosting, and why few people should have access to either.
+- The sign-in is saved when WorkOS accepts it, just before the consent page. If the person then says no, the encrypted record stays until they use `/disconnect` or 90 days pass, but no AI app can use it.
+- A disabled user or changed password is noticed within about 5 minutes.
+- A sign-in link sent to someone else should fail, because WorkOS requires the browser that started it. This relies on WorkOS and must be tried against the real service.
+- The page only accepts posts from itself, and only sends people on to the AuthKit domain or `workos.com`.
+
+## Real books on this Mac
 
 **Approved by the owner on 2026-12-26.** Off until someone runs `npm run signin`.
 

@@ -26,11 +26,12 @@ async function finish(signIn: () => Promise<UserCredential>) {
     controls.forEach((control) => { control.disabled = true; });
     const { user } = await pending;
     if (!user.emailVerified) throw new Error("Verify this email in Ledgerly first, then try again.");
-    const response = await fetch("session", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refreshToken: user.refreshToken }) });
-    const answer = await response.json() as { name?: string; error?: string };
+    const response = await fetch(find("settings").dataset.action!, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refreshToken: user.refreshToken }) });
+    const answer = await response.json() as { message?: string; redirect?: string; error?: string };
     if (!response.ok) throw new Error(answer.error ?? "The sign-in could not be saved.");
     find("signin").remove();
-    status(`Connected as ${answer.name}. You can close this page.`);
+    status(answer.redirect ? "Signed in. Returning to your AI app…" : answer.message ?? "Done. You can close this page.");
+    if (answer.redirect) location.assign(answer.redirect);
   } catch (error) {
     await signOut(auth).catch(() => undefined);
     const code = (error as { code?: string }).code;

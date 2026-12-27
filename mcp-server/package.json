@@ -35,6 +35,6 @@
     "demo": "node scripts/demo.mjs",
     "measure": "node scripts/measure.mjs",
     "test": "npm run build --silent && TZ=UTC vitest run --project unit",
-    "test:emulator": "firebase emulators:exec --config emulator/firebase.json --project demo-ledgerly-mcp --only auth,firestore \"vitest run --project emulator\""
+    "test:emulator": "firebase emulators:exec --config emulator/firebase.json --project demo-ledgerly-mcp --only auth,firestore \"vitest run --project emulator --no-file-parallelism\""
   }
 }

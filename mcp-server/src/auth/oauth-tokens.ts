@@ -37,6 +37,8 @@ export class OAuthTokenVerifier implements AccessVerifier {
       requiredClaims: ["sub", "exp", "iat"],
       currentDate: this.options.now?.(),
     }).catch(() => { throw unauthenticated(); });
+    // The same issuer signs tokens for software agents acting on their own. Only people have books here.
+    if (payload.sub_profile === "ai_agent") throw unauthenticated();
     const uid = assertUid(payload.sub);
     // Signing out everywhere or disabling the user in Firebase cuts access at once.
     const status = await this.options.userStatus(uid);

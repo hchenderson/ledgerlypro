@@ -8,7 +8,7 @@ import { ToolError } from "../errors";
  * the path is built here from the verified uid and a fixed list of collections.
  */
 export class FirestoreSource implements DocumentSource {
-  constructor(private readonly db: Firestore, readonly kind: "emulator" | "live") {}
+  constructor(private readonly db: Firestore, readonly kind: "emulator") {}
 
   async collection(uid: string, name: ReadableCollection, limit: number): Promise<RawDocument[]> {
     const snapshot = await this.db.collection("users").doc(uid).collection(name)

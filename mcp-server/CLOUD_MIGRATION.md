@@ -1,39 +1,64 @@
-# Moving to Cloud Run
+# Putting it online
 
-A plan only. Nothing here has been deployed. Target: `https://mcp.ledgerly.business/mcp`.
+Target: `https://mcp.ledgerly.business/mcp`. **Nothing here has been deployed.** The code is built and tested on the Mac with made-up accounts and a stand-in for WorkOS. It has not yet talked to the real WorkOS.
 
-## What is ready
+## How it works
 
-The HTTP server keeps no session between requests, stops cleanly, writes its audit log to standard error in a container, checks Host and Origin, and refuses to listen beyond this Mac unless container mode, OAuth and allowed host names are all set. `deploy/Dockerfile` is written but untested, because Docker is not installed here.
+1. The AI app calls `/mcp`, is refused, and learns from the reply that WorkOS AuthKit issues access.
+2. WorkOS sends the person's browser to `/signin` here. They sign in to Ledgerly with Google or a password. The password goes from the page to Google and never reaches this server.
+3. This server asks Google who signed in, refuses unverified emails, Budget Portal viewers and accounts not on the list, tells WorkOS the user ID and email, and keeps the sign-in encrypted.
+4. WorkOS asks for consent and gives the AI app a token that lasts minutes, for this server only.
+5. On each question this server checks the token, opens that person's saved sign-in, and reads Firestore **as that person**, so Ledgerly's own rules still apply.
 
-## What is missing: the sign-in service
+`/disconnect` lets a person sign in and stop every AI app at once.
 
-Claude and ChatGPT expect OAuth 2.1. Firebase Authentication signs people in but does not issue OAuth tokens to other apps. Something must sit between them, let a person sign in with their Ledgerly account, show a consent page with the scopes, and issue tokens for this server with the Firebase user ID as `sub`.
-
-| Option | For | Against |
+| Piece | Choice | Why |
 |---|---|---|
-| Hosted identity service that accepts Firebase as a login | Least security code to write | Another company, possible monthly cost |
-| Self-hosted open-source OAuth server | Control, no per-user fee | Another service to run and patch |
-| Write one inside Ledgerly | No new vendor | Most risk; not recommended |
+| Server | Its own Cloud Run service in `ledgerly-pro` | Separate from the live app |
+| Address | A separate Firebase Hosting site in front of it | Cloud Run's own domain mapping is still a preview. Requests end after 60 seconds, which is enough |
+| Access for AI apps | WorkOS AuthKit, Standalone Connect | People keep their Ledgerly accounts, and we write no token-issuing code. Free up to 1 million users; its custom domain costs $99 a month and is not needed |
+| Saved sign-ins | A second Firestore database, `ledgerly-mcp`, holding only encrypted records | The server's own account never gets access to the books |
 
-It must support PKCE, resource indicators (RFC 8707), refresh token rotation, revocation, and Client ID Metadata Documents, with dynamic registration for older clients. Claude's callback is `https://claude.ai/api/mcp/auth_callback`.
+## WorkOS settings (the owner does these)
+
+In the WorkOS dashboard, use the **Staging** environment for the made-up test.
+
+1. **Authorization → Permissions:** create `accounts:read`, `transactions:read`, `budgets:read`, `categories:read`, `reports:read` and `recurring:read`. The description is what people see when they consent.
+2. **Connect → Configuration:** set the Login URI to `https://mcp.ledgerly.business/signin`.
+3. In the same place, turn on **Client ID Metadata Document**. Turn on Dynamic Client Registration only if an AI app needs it.
+4. Add the resource indicator `https://mcp.ledgerly.business/mcp` and set it as the default.
+5. **MCP → Default scopes:** choose the six permissions. Every AI app gets all six; WorkOS cannot limit this per app.
+6. Note the AuthKit domain. It is not secret. The API key is: it goes straight into Google Secret Manager and never into chat, a file in this repository, or GitHub.
+
+## Server settings
+
+| Setting | Test with made-up books | Real books |
+|---|---|---|
+| `LEDGERLY_AUTH_MODE` | `oauth` | `oauth` |
+| `LEDGERLY_OAUTH_ISSUER`, `LEDGERLY_OAUTH_JWKS_URL` | AuthKit domain; the same with `/oauth2/jwks` | same |
+| `LEDGERLY_MCP_RESOURCE_URL` | `https://mcp.ledgerly.business/mcp` | same |
+| `LEDGERLY_MCP_ALLOWED_HOSTS` | The host names Cloud Run receives. Check what Hosting forwards | same |
+| `LEDGERLY_FIREBASE_PROJECT_ID`, `_WEB_API_KEY`, `_AUTH_DOMAIN` | Ledgerly's public web settings | same |
+| `LEDGERLY_WORKOS_API_KEY` | Secret Manager | Secret Manager |
+| `LEDGERLY_DATA_SOURCE` | `synthetic`: everyone sees the same made-up books and no sign-in is kept | `live` |
+| `LEDGERLY_SIGNIN_KEY` | not needed | Secret Manager, 32 random bytes in base64 |
+| `LEDGERLY_SIGNIN_DATABASE` | not needed | `ledgerly-mcp` |
+| `LEDGERLY_ALLOWED_UIDS`, `LEDGERLY_LIVE_READ_APPROVAL` | not needed | each allowed user; `owner-approved-read-only` |
 
 ## Steps, each needing approval
 
-1. Choose the sign-in service and test it with made-up data.
-2. Create a service account for this server only: a custom role with `datastore.entities.get`, `datastore.entities.list` and `firebaseauth.users.get`. No key file.
-3. Build the image and store it in Artifact Registry.
-4. Deploy with 1 CPU, 1 GiB memory, 0 minimum and 1 maximum instance, concurrency 20, 30-second timeout. Allow public requests, since OAuth protects them. The rate limit is kept in memory, so more than one instance would need a shared one.
-5. Put any secret in Secret Manager. The server itself needs none for OAuth: it checks tokens with public keys.
-6. Map `mcp.ledgerly.business`: add the DNS record Cloud Run gives. Google issues the HTTPS certificate. Check that the region supports domain mapping, or use a load balancer, which costs more.
-7. Set `LEDGERLY_AUTH_MODE=oauth`, the issuer, key and resource addresses, `LEDGERLY_MCP_ALLOWED_HOSTS`, and for live data `LEDGERLY_FIREBASE_PROJECT_ID`, `LEDGERLY_LIVE_READ_APPROVAL` and `LEDGERLY_ALLOWED_UIDS`. A hosted server would use the service account, which Firestore rules do not limit, so the uid checks in SECURITY.md matter more there.
-8. Alert on 5xx errors, sign-in failures, latency and Firestore reads. Set a budget alert.
+1. Deploy with made-up books: a service account with no roles except reading its own secret, the image, the Cloud Run service (1 CPU, 1 GiB, 0 to 1 instances, 30-second timeout, public because tokens protect it), and the Hosting site. One instance only, because rate limits are kept in memory.
+2. Add the DNS record Hosting gives, in Cloudflare, set to "DNS only".
+3. Add `mcp.ledgerly.business` to Firebase Authentication's authorized domains, so the Google window works there.
+4. Connect Claude and check it against the made-up answers.
+5. Real books: create the `ledgerly-mcp` database with rules that refuse everyone, and give the service account `roles/datastore.user` with a condition limiting it to that database. **Prove the limit by trying to read the main database as that account.** Then switch the settings.
+6. Alerts for errors and sign-in failures, and a budget alert.
 
-**Rollback:** send traffic back to the previous Cloud Run revision. **Emergency stop:** remove public access from the service or the role from its service account.
+**Emergency stop:** remove public access from the Cloud Run service. To end every saved sign-in, change `LEDGERLY_SIGNIN_KEY` or delete the `ledgerly-mcp` database.
 
 ## Cost
 
-Cloud Run includes 2 million requests, 180,000 CPU-seconds and 360,000 GiB-seconds a month free, so personal use should cost about nothing. Firestore reads are covered in SECURITY.md. Extra costs could come from the sign-in service, a load balancer, or stored images and logs.
+Personal use should fit in Cloud Run's free allowance. The second database has no free allowance, but each question reads one tiny record from it, so cents at most. Reading the books costs the same as in SECURITY.md. Stored images may cost cents a month.
 
 ## Later features, not built
 

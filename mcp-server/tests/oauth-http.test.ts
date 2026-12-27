@@ -51,3 +51,8 @@ it("allows only the scopes in the token", async () => {
   expect(text + refused.headers.get("www-authenticate")).toContain("reports:read");
   expect(text).not.toContain("structuredContent");
 });
+
+it("keeps pointing new people to the sign-in after many refusals", async () => {
+  const statuses = await Promise.all(Array.from({ length: 40 }, async () => (await call(null, "get_accounts")).status));
+  expect(new Set(statuses)).toEqual(new Set([401]));
+});

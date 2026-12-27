@@ -1,5 +1,5 @@
 import { assertUid, unauthenticated } from "../auth/principal";
-import type { LedgerlySession } from "../auth/ledgerly-session";
+import type { IdTokenSource } from "../auth/ledgerly-session";
 import { ToolError } from "../errors";
 import { READABLE, type DocumentSource, type RawDocument, type ReadableCollection } from "./reader";
 
@@ -26,7 +26,7 @@ export class SignedInSource implements DocumentSource {
   private readonly root: string;
 
   constructor(
-    private readonly session: LedgerlySession,
+    private readonly session: IdTokenSource,
     projectId: string,
     readonly kind: "emulator" | "live" = "live",
     host = "https://firestore.googleapis.com",

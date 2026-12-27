@@ -4,8 +4,8 @@ Run on 2026-12-26 on the Mac mini (M4, 16 GB, Node 24.18.0) with made-up data.
 
 | Check | Result |
 |---|---|
-| `npm test` | 135 passed |
-| `npm run test:emulator` (Firestore and sign-in emulators, project `demo-ledgerly-mcp`) | 10 passed |
+| `npm test` | 145 passed |
+| `npm run test:emulator` (Firestore and sign-in emulators, project `demo-ledgerly-mcp`) | 15 passed |
 | MCP Inspector 2.13.0 (newer versions need a newer Node) | All 14 tools answered over stdio; tool list over HTTP |
 | `claude mcp get ledgerly` | Connected |
 | Ledgerly app at this branch: tests, types, lint | 344 passed; no errors |
@@ -23,6 +23,8 @@ A full run of the accuracy and security tests also passed with the computer set 
 ## Security
 
 Passed: each tool refused without its permission; access ending in the middle of a connection; expired, revoked, forged and wrong-audience tokens; disabled users and Budget Portal viewers; another person's IDs treated as nonexistent; 40 mixed calls from two people at once; extra user ID arguments refused; 22 kinds of bad input; foreign Host and Origin; oversized requests; rate limits; no secrets, names or amounts in logs; records identical before and after every tool; tokens still valid after a restart; no answer on the Mac's network address.
+
+Hosted version, with a real MCP client, a stand-in for WorkOS, the Firebase emulators and Ledgerly's real rules: two people connect and each reads only their own books; uninvited accounts, unverified emails, agent tokens, other sites, made-up requests and redirects elsewhere are refused; saved sign-ins are unreadable and stay out of the books' database; disconnecting stops access at once. The built server's page was also used in a browser with a made-up account. Not tested: the real WorkOS, the Google window on the hosted page, the container, and Google Cloud permissions.
 
 These tests cover the cases tried. They are not an outside security review.
 

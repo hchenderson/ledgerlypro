@@ -9,13 +9,14 @@ import { SCOPES } from "../auth/scopes";
 import type { Config } from "../config";
 import type { LedgerProvider } from "../data/reader";
 import { createLedgerlyServer, SERVER_VERSION } from "../mcp-server";
+import { handleSignIn, isSignInPath, type SignInRoutes } from "./signin-routes";
 import { errorKind, logLine, type AuditLog } from "../ops/audit";
 
 const MAX_BODY_BYTES = 256 * 1024;
 const FAILED_SIGN_INS_PER_MINUTE = 30;
 
-export function createHttpServer({ config, verifier, ledgers, audit }: {
-  config: Config; verifier: AccessVerifier; ledgers: LedgerProvider; audit: AuditLog;
+export function createHttpServer({ config, verifier, ledgers, audit, signIn }: {
+  config: Config; verifier: AccessVerifier; ledgers: LedgerProvider; audit: AuditLog; signIn?: SignInRoutes;
 }) {
   const resource = config.oauth ? new URL(config.oauth.resource) : undefined;
   const metadataPath = resource && `/.well-known/oauth-protected-resource${resource.pathname === "/" ? "" : resource.pathname}`;
@@ -50,6 +51,9 @@ export function createHttpServer({ config, verifier, ledgers, audit }: {
       const result = await gate(request);
       if (result instanceof Response) {
         audit.write({ event: "auth_failed", transport: "http", outcome: String(result.status) });
+        // Hosted access tokens are signed, so they cannot be guessed. Behind a proxy everyone shares one
+        // address, and a limit here would stop new people from finding the sign-in page.
+        if (config.oauth) return result;
         const allowance = checkRateLimit({ key: `auth:${address}`, limit: FAILED_SIGN_INS_PER_MINUTE, windowMs: 60_000 });
         return allowance.allowed ? result : new Response(null, { status: 429, headers: { "Retry-After": String(allowance.retryAfterSeconds) } });
       }
@@ -63,13 +67,23 @@ export function createHttpServer({ config, verifier, ledgers, audit }: {
   const server = http.createServer((req, res) => {
     const started = performance.now();
     const path = (req.url ?? "/").split("?")[0];
-    const route = path === "/mcp" || path === "/healthz" || path === metadataPath ? path : "other";
+    const route = path === "/mcp" || path === "/healthz" || path === metadataPath || (signIn && isSignInPath(path)) ? path : "other";
     res.on("finish", () => logLine("info", "request", {
       method: req.method ?? "", route, status: res.statusCode, duration_ms: Math.round(performance.now() - started),
     }));
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Cache-Control", "no-store");
-    if (!validHost(req, res) || !validOrigin(req, res)) return;
+    if (!validHost(req, res)) return;
+    // The sign-in page checks its own origin, more strictly.
+    if (signIn && isSignInPath(route)) {
+      handleSignIn(req, res, signIn).catch((error) => {
+        logLine("error", "Sign-in failed", { kind: errorKind(error) });
+        if (!res.headersSent) json(res, 500, { error: "Something went wrong. Start again from your AI app." });
+        else res.destroy();
+      });
+      return;
+    }
+    if (!validOrigin(req, res)) return;
     if (route === "/healthz" && req.method === "GET") return json(res, 200, { status: "ok", service: "ledgerly-mcp", version: SERVER_VERSION });
     if (metadataPath && route === metadataPath && req.method === "GET") {
       return json(res, 200, {

@@ -31,6 +31,11 @@ const environment = z.object({
   LEDGERLY_OAUTH_ISSUER: optional,
   LEDGERLY_OAUTH_JWKS_URL: optional,
   LEDGERLY_MCP_RESOURCE_URL: optional,
+  LEDGERLY_WORKOS_API_KEY: optional,
+  LEDGERLY_FIREBASE_WEB_API_KEY: optional,
+  LEDGERLY_FIREBASE_AUTH_DOMAIN: optional,
+  LEDGERLY_SIGNIN_KEY: optional,
+  LEDGERLY_SIGNIN_DATABASE: optional,
   LEDGERLY_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(1).max(10_000).default(120),
   LEDGERLY_CACHE_SECONDS: z.coerce.number().int().min(0).max(3600).default(30),
   LEDGERLY_MAX_TRANSACTIONS: z.coerce.number().int().min(1).max(500_000).default(50_000),
@@ -94,6 +99,22 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     if (e.LEDGERLY_MCP_ALLOWED_HOSTS.length === 0) fail("A container needs LEDGERLY_MCP_ALLOWED_HOSTS.");
   }
 
+  const hosted = e.LEDGERLY_AUTH_MODE === "oauth";
+  const live = e.LEDGERLY_DATA_SOURCE === "live";
+  if (hosted && e.LEDGERLY_DATA_SOURCE === "emulator") fail("OAuth works with made-up or live data only.");
+  if (hosted && (live || e.LEDGERLY_WORKOS_API_KEY)) {
+    for (const [name, value] of Object.entries({
+      LEDGERLY_WORKOS_API_KEY: e.LEDGERLY_WORKOS_API_KEY, LEDGERLY_FIREBASE_PROJECT_ID: e.LEDGERLY_FIREBASE_PROJECT_ID,
+      LEDGERLY_FIREBASE_WEB_API_KEY: e.LEDGERLY_FIREBASE_WEB_API_KEY, LEDGERLY_FIREBASE_AUTH_DOMAIN: e.LEDGERLY_FIREBASE_AUTH_DOMAIN,
+    })) if (!value) fail(`The hosted sign-in page needs ${name}.`);
+    if (!/^[a-z0-9.-]+$/i.test(e.LEDGERLY_FIREBASE_AUTH_DOMAIN!)) fail("LEDGERLY_FIREBASE_AUTH_DOMAIN must be a host name.");
+  }
+  if (hosted && live) {
+    if (Buffer.from(e.LEDGERLY_SIGNIN_KEY ?? "", "base64").length !== 32) fail("LEDGERLY_SIGNIN_KEY must be 32 random bytes in base64.");
+    // Sign-ins live apart from the books, so this server's own account never needs access to the books.
+    if (!/^[a-z][a-z0-9-]{3,62}$/.test(e.LEDGERLY_SIGNIN_DATABASE ?? "")) fail("LEDGERLY_SIGNIN_DATABASE must name a separate database, not the default one.");
+  }
+
   const stateDir = e.LEDGERLY_STATE_DIR ? path.resolve(PACKAGE_ROOT, e.LEDGERLY_STATE_DIR) : path.join(PACKAGE_ROOT, ".local");
   return {
     dataSource: e.LEDGERLY_DATA_SOURCE,
@@ -109,6 +130,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     tokenFile: e.LEDGERLY_MCP_TOKEN_FILE ? path.resolve(PACKAGE_ROOT, e.LEDGERLY_MCP_TOKEN_FILE) : undefined,
     oauth: e.LEDGERLY_AUTH_MODE === "oauth"
       ? { issuer: e.LEDGERLY_OAUTH_ISSUER!, jwksUrl: e.LEDGERLY_OAUTH_JWKS_URL!, resource: e.LEDGERLY_MCP_RESOURCE_URL! }
+      : undefined,
+    hostedSignIn: hosted && e.LEDGERLY_WORKOS_API_KEY
+      ? {
+        web: { apiKey: e.LEDGERLY_FIREBASE_WEB_API_KEY!, authDomain: e.LEDGERLY_FIREBASE_AUTH_DOMAIN!, projectId: e.LEDGERLY_FIREBASE_PROJECT_ID! },
+        workosKey: e.LEDGERLY_WORKOS_API_KEY, key: e.LEDGERLY_SIGNIN_KEY, database: e.LEDGERLY_SIGNIN_DATABASE,
+      }
       : undefined,
     rateLimitPerMinute: e.LEDGERLY_RATE_LIMIT_PER_MINUTE,
     cacheSeconds: e.LEDGERLY_CACHE_SECONDS,

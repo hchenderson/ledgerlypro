@@ -182,6 +182,12 @@ describe("nothing can be written", () => {
       const text = fs.readFileSync(path.join(folder, file), "utf8");
       expect(text, file).not.toMatch(/\.(add|batch|bulkWriter|runTransaction|recursiveDelete|updateUser|createCustomToken|setCustomUserClaims|deleteUser|createUser)\(/);
       expect(text, file).not.toMatch(/firebaseAdmin|["']server-only["']/);
+      if (file === path.join("auth", "signin-vault.ts")) {
+        // The one exception. It keeps sealed sign-ins in a database of its own and cannot name the books.
+        expect(text.replace(/(cipher|createHash\("sha256"\))\.update\(/g, "").match(/\.(set|update|delete|create)\(/g)).toEqual([".set(", ".delete(", ".set(", ".delete("]);
+        expect(text).not.toMatch(/getFirestore|collection\((?!"sealedSignIns")/);
+        continue;
+      }
       if (/firestore/i.test(text)) expect(text, file).not.toMatch(/\.(set|update|delete|create)\(/);
     }
   });
@@ -266,7 +272,15 @@ describe("OAuth access tokens", async () => {
   });
 });
 
+const hosted = {
+  LEDGERLY_DATA_SOURCE: "live", LEDGERLY_LIVE_READ_APPROVAL: "owner-approved-read-only", LEDGERLY_ALLOWED_UIDS: "a", LEDGERLY_AUTH_MODE: "oauth",
+  LEDGERLY_OAUTH_ISSUER: "https://a.example", LEDGERLY_OAUTH_JWKS_URL: "https://a.example/k", LEDGERLY_MCP_RESOURCE_URL: "https://b.example/mcp",
+  LEDGERLY_FIREBASE_PROJECT_ID: "p", LEDGERLY_FIREBASE_WEB_API_KEY: "public", LEDGERLY_FIREBASE_AUTH_DOMAIN: "p.firebaseapp.com",
+  LEDGERLY_WORKOS_API_KEY: "sk_test", LEDGERLY_SIGNIN_KEY: Buffer.alloc(32).toString("base64"), LEDGERLY_SIGNIN_DATABASE: "ledgerly-mcp",
+};
+
 describe("settings", () => {
+  it("accept a complete hosted setup", () => expect(loadConfig(hosted).hostedSignIn).toMatchObject({ database: "ledgerly-mcp" }));
   it("default to made-up data on this computer only", () => {
     expect(loadConfig({})).toMatchObject({ dataSource: "synthetic", authMode: "local", host: "127.0.0.1", port: 8790 });
   });
@@ -278,6 +292,8 @@ describe("settings", () => {
     [{ LEDGERLY_DATA_SOURCE: "emulator", LEDGERLY_FIREBASE_PROJECT_ID: "demo-x", FIRESTORE_EMULATOR_HOST: "10.0.0.5:1" }],
     [{ LEDGERLY_AUTH_MODE: "firebase", LEDGERLY_FIREBASE_PROJECT_ID: "ledgerly-pro" }],
     [{ LEDGERLY_AUTH_MODE: "oauth", LEDGERLY_OAUTH_ISSUER: "http://a.test", LEDGERLY_OAUTH_JWKS_URL: "https://a.test", LEDGERLY_MCP_RESOURCE_URL: "https://a.test" }],
+    [{ ...hosted, LEDGERLY_ALLOWED_UIDS: "" }], [{ ...hosted, LEDGERLY_WORKOS_API_KEY: "" }], [{ ...hosted, LEDGERLY_LIVE_READ_APPROVAL: "" }],
+    [{ ...hosted, LEDGERLY_SIGNIN_KEY: "c2hvcnQ=" }], [{ ...hosted, LEDGERLY_SIGNIN_DATABASE: "" }], [{ ...hosted, LEDGERLY_SIGNIN_DATABASE: "(default)" }],
     [{ LEDGERLY_MCP_PORT: "99999" }],
   ])("refuse %j", (env) => {
     expect(() => loadConfig(env)).toThrow(ConfigError);

@@ -1,4 +1,7 @@
-import { ConfigError, loadConfig } from "./config";
+import fs from "node:fs";
+import path from "node:path";
+
+import { ConfigError, loadConfig, PACKAGE_ROOT } from "./config";
 import { loadEnvFile } from "./env-file";
 import { createHttpServer } from "./http/server";
 import { errorKind, FileAuditLog, logLine, StderrAuditLog } from "./ops/audit";
@@ -8,7 +11,12 @@ async function main() {
   loadEnvFile();
   const config = loadConfig();
   const audit = process.env.LEDGERLY_MCP_CONTAINER === "true" ? new StderrAuditLog() : new FileAuditLog(config.stateDir);
-  const { server, close } = createHttpServer({ config, audit, ...(await buildRuntime(config)) });
+  const { vault, ...runtime } = await buildRuntime(config);
+  const signIn = config.hostedSignIn && {
+    ...config.hostedSignIn, vault, audit, allowedUids: config.allowedUids, issuer: config.oauth!.issuer,
+    origin: new URL(config.oauth!.resource).origin, script: fs.readFileSync(path.join(PACKAGE_ROOT, "dist", "signin-page.js"), "utf8"),
+  };
+  const { server, close } = createHttpServer({ config, audit, signIn, ...runtime });
 
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);

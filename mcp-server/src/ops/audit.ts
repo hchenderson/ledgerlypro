@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 export interface AuditEntry {
-  event: "tool_call" | "auth_failed" | "server_started" | "server_stopped";
+  event: "tool_call" | "auth_failed" | "signed_in" | "disconnected" | "server_started" | "server_stopped";
   transport: "stdio" | "http";
   tool?: string;
   /** A one-way code for the person, so the log does not hold account identifiers. */

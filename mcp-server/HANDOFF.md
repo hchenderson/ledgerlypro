@@ -1,6 +1,6 @@
 # Handoff
 
-**State:** working local proof of concept, read-only. It answers from made-up books, or from the real books of whoever signs in to Ledgerly on the Mac. Branch `claude/mcp-server`, on GitHub. Not merged or deployed.
+**State:** working local proof of concept, read-only. It answers from made-up books, or from the real books of whoever signs in to Ledgerly on the Mac. Branch `claude/mcp-server`, on GitHub. Not merged or deployed. The hosted version with a WorkOS sign-in is built and tested on the Mac only (CLOUD_MIGRATION.md).
 
 This GitHub repository is public, and merging to `main` deploys the Ledgerly app.
 
@@ -18,7 +18,7 @@ This GitHub repository is public, and merging to `main` deploys the Ledgerly app
 | `src/data/` | Read-only access and the made-up books |
 | `src/auth/` | Tokens, scopes and the Ledgerly sign-in |
 | `signin-page/` | The page where a person signs in |
-| `src/http/server.ts`, `src/main-*.ts` | Transports and commands |
+| `src/http/`, `src/main-*.ts` | Transports, the hosted sign-in and commands |
 | `.local/` | Tokens and logs, not in Git |
 
 To add a tool: define it with `defineTool`, give it a scope, add it to `src/tools/index.ts`, test it, then run `node scripts/tool-docs.mjs`.
@@ -28,6 +28,6 @@ If Ledgerly's calculation files in `../src/lib` change, rebuild and run `npm tes
 ## Decisions for the owner
 
 1. ChatGPT: check whether the account offers custom MCP servers, then decide on a tunnel or upgrade.
-2. Sign-in service for remote use (CLOUD_MIGRATION.md).
+2. Create the WorkOS account, then approve each step in CLOUD_MIGRATION.md.
 3. Start at login: on or off.
 4. Whether and when to merge the branch.

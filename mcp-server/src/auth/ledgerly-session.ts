@@ -1,9 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
+import { decodeJwt } from "jose";
 import * as z from "zod/v4";
 
 import { ToolError } from "../errors";
 import { assertUid, unauthenticated } from "./principal";
+import { SignInRefused, type WebConfig } from "./signin-server";
 
 const session = z.object({
   version: z.literal(1), projectId: z.string(), apiKey: z.string(), uid: z.string(), refreshToken: z.string(), signedInAt: z.string(),
@@ -14,13 +16,18 @@ const refreshed = z.object({ id_token: z.string(), refresh_token: z.string(), us
 /** Firebase's answers that mean "sign in again", not "try later". */
 const ENDED = /TOKEN_EXPIRED|USER_DISABLED|USER_NOT_FOUND|INVALID_REFRESH_TOKEN|PROJECT_NUMBER_MISMATCH/;
 
+/** Anything that can give a person's own ID token, and nobody else's. */
+export interface IdTokenSource {
+  idToken(uid: string): Promise<string>;
+}
+
 export const sessionPath = (stateDir: string) => path.join(stateDir, "ledgerly-session.json");
 
 /**
  * The person who signed in to Ledgerly on this computer. Firestore receives their own
  * short-lived ID token, so Ledgerly's security rules decide what can be read.
  */
-export class LedgerlySession {
+export class LedgerlySession implements IdTokenSource {
   private readonly file: string;
   private current?: { idToken: string; refreshToken: string; until: number };
   private pending?: { refreshToken: string; result: Promise<string> };
@@ -95,4 +102,15 @@ export async function exchange(tokenHost: string, apiKey: string, refreshToken: 
     throw new ToolError("DATA_UNAVAILABLE", `Ledgerly's sign-in service refused the request (${response.status}).`);
   }
   return refreshed.parse(await response.json());
+}
+
+/** Asks Google who a finished sign-in belongs to. Nothing the page claims is trusted. */
+export async function identify(web: WebConfig, refreshToken: string, tokenHost = "https://securetoken.googleapis.com") {
+  const answer = await exchange(tokenHost, web.apiKey, refreshToken);
+  // This came straight from Google over HTTPS, so its signature needs no second check.
+  const claims = decodeJwt(answer.id_token);
+  if (claims.aud !== web.projectId || claims.sub !== answer.user_id) throw new SignInRefused("That sign-in is for a different app.");
+  if (claims.ledgerlyRole === "budget_viewer") throw new SignInRefused("Budget Portal viewers cannot connect AI apps.");
+  if (claims.email_verified !== true || typeof claims.email !== "string") throw new SignInRefused("Verify this email in Ledgerly first, then try again.");
+  return { uid: assertUid(answer.user_id), email: claims.email, refreshToken: answer.refresh_token };
 }

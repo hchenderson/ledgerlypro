@@ -1,11 +1,9 @@
 import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { decodeJwt } from "jose";
 
-import { exchange, LedgerlySession } from "./auth/ledgerly-session";
+import { identify, LedgerlySession } from "./auth/ledgerly-session";
 import { LocalTokenStore } from "./auth/local-tokens";
-import { assertUid } from "./auth/principal";
 import { SCOPES } from "./auth/scopes";
 import { openSignIn, parseWebConfig } from "./auth/signin-server";
 import { loadConfig, PACKAGE_ROOT } from "./config";
@@ -43,17 +41,12 @@ async function main() {
     config: web,
     script: fs.readFileSync(path.join(PACKAGE_ROOT, "dist", "signin-page.js"), "utf8"),
     accept: async (refreshToken) => {
-      // Google says who this is. Nothing the page claims is trusted.
-      const answer = await exchange("https://securetoken.googleapis.com", web.apiKey, refreshToken);
-      const claims = decodeJwt(answer.id_token);
-      if (claims.aud !== projectId || claims.sub !== answer.user_id) throw new Error("That sign-in is for a different app.");
-      if (claims.ledgerlyRole === "budget_viewer") throw new Error("Budget Portal viewers cannot connect AI apps.");
-      const uid = assertUid(answer.user_id);
+      const { uid, email, refreshToken: latest } = await identify(web, refreshToken);
       removeClientAccess();
-      session.save({ uid, apiKey: web.apiKey, refreshToken: answer.refresh_token, signedInAt: new Date().toISOString() });
+      session.save({ uid, apiKey: web.apiKey, refreshToken: latest, signedInAt: new Date().toISOString() });
       const created = tokens.create({ uid, label: LABEL, scopes: SCOPES, days: TOKEN_DAYS });
       fs.writeFileSync(tokenFile, `${created.token}\n`, { mode: 0o600, flag: "wx" });
-      return typeof claims.email === "string" ? claims.email : "your Ledgerly account";
+      return email;
     },
   });
   console.log(`Sign in on the page that opens. If it does not open, go to:\n  ${url}`);
