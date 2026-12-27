@@ -1,8 +1,8 @@
 # Putting it online
 
-Target: `https://mcp.ledgerly.business/mcp`. **Deployed on 2026-12-26 with made-up books only**, with the owner's approval. The address `mcp.ledgerly.business` and the sign-in page are not on yet, so nobody can connect. The full sign-in has been tested on the Mac with a stand-in for WorkOS, not with the real one.
+Target: `https://mcp.ledgerly.business/mcp`. **Deployed on 2026-12-26 with made-up books only**, with the owner's approval. The address `mcp.ledgerly.business` and the sign-in page are on. Anyone with a Ledgerly account can connect, and sees made-up books. Discovery, refusals, the page and the certificate were checked online. A complete sign-in through the real WorkOS has not been tried yet.
 
-What exists in `ledgerly-pro`: Cloud Run service `ledgerly-mcp` (us-central1), service account `ledgerly-mcp` with no project roles, Artifact Registry repository `ledgerly-mcp`, Hosting site `ledgerly-mcp` (<https://ledgerly-mcp.web.app>), and an empty secret `ledgerly-mcp-workos-key` that only that service account is granted. The live app's service, `studio`, was not touched.
+What exists in `ledgerly-pro`: Cloud Run service `ledgerly-mcp` (us-central1), service account `ledgerly-mcp` with no project roles, Artifact Registry repository `ledgerly-mcp`, Hosting site `ledgerly-mcp` (<https://ledgerly-mcp.web.app>), and the secret `ledgerly-mcp-workos-key`, which that service account is granted. The live app's service, `studio`, was not touched.
 
 To rebuild, copy `mcp-server`, `src/lib` and `src/types` out with `git archive`, so nothing private is uploaded, then run `gcloud builds submit` with `deploy/cloudbuild.yaml`. Deploy the Hosting site from `deploy/hosting`.
 
