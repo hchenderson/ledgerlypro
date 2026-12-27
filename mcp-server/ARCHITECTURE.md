@@ -34,7 +34,7 @@ client ──HTTP───▶ main-http ──┤ Host/Origin check, sign-in, ra
                               ▼
                         LedgerReader: read-only, bound to one uid
                          ├─ synthetic (in memory)
-                         └─ Firestore (emulator, or live after approval)
+                         └─ Firestore (emulator, or live as the signed-in person)
 ```
 
 - **One server factory, two transports.** Uses the official SDK v2 (`@modelcontextprotocol/server`

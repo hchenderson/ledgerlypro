@@ -3,8 +3,10 @@ import path from "node:path";
 
 import { PACKAGE_ROOT } from "./config";
 
-/** Reads .env.local if there is one. Settings already in the environment win. */
+/** Reads LEDGERLY_ENV_FILE, or .env.local if there is one. Settings already in the environment win. */
 export function loadEnvFile() {
-  const file = path.join(PACKAGE_ROOT, ".env.local");
-  if (fs.existsSync(file)) process.loadEnvFile(file);
+  const named = process.env.LEDGERLY_ENV_FILE;
+  const file = path.resolve(PACKAGE_ROOT, named || ".env.local");
+  // A named file must exist. Going on without it could quietly answer from the wrong books.
+  if (named || fs.existsSync(file)) process.loadEnvFile(file);
 }

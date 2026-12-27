@@ -1,6 +1,6 @@
 # Handoff
 
-**State:** working local proof of concept, read-only, made-up data. Branch `claude/mcp-server`, on GitHub. Not merged or deployed.
+**State:** working local proof of concept, read-only. It answers from made-up books, or from the real books of whoever signs in to Ledgerly on the Mac. Branch `claude/mcp-server`, on GitHub. Not merged or deployed.
 
 This GitHub repository is public, and merging to `main` deploys the Ledgerly app.
 
@@ -16,7 +16,8 @@ This GitHub repository is public, and merging to `main` deploys the Ledgerly app
 | `src/tools/` | The 14 tools |
 | `src/finance/` | Periods, budget totals, paging, text cleaning |
 | `src/data/` | Read-only access and the made-up books |
-| `src/auth/` | Tokens and scopes |
+| `src/auth/` | Tokens, scopes and the Ledgerly sign-in |
+| `signin-page/` | The page where a person signs in |
 | `src/http/server.ts`, `src/main-*.ts` | Transports and commands |
 | `.local/` | Tokens and logs, not in Git |
 
@@ -26,9 +27,7 @@ If Ledgerly's calculation files in `../src/lib` change, rebuild and run `npm tes
 
 ## Decisions for the owner
 
-1. Try it in a new Claude Code session with the made-up data.
-2. Live read-only data: approve the setup in SECURITY.md, or not.
-3. ChatGPT: check whether the account offers custom MCP servers, then decide on a tunnel or upgrade.
-4. Sign-in service for remote use (CLOUD_MIGRATION.md).
-5. Start at login: on or off.
-6. Whether and when to merge the branch.
+1. ChatGPT: check whether the account offers custom MCP servers, then decide on a tunnel or upgrade.
+2. Sign-in service for remote use (CLOUD_MIGRATION.md).
+3. Start at login: on or off.
+4. Whether and when to merge the branch.

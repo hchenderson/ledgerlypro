@@ -67,7 +67,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
   if (e.LEDGERLY_DATA_SOURCE === "live") {
     if (e.LEDGERLY_LIVE_READ_APPROVAL !== LIVE_APPROVAL_PHRASE) fail("Live data is off. It needs the owner's approval first. See SECURITY.md.");
     if (!e.LEDGERLY_FIREBASE_PROJECT_ID) fail("Live data needs LEDGERLY_FIREBASE_PROJECT_ID.");
-    if (e.LEDGERLY_ALLOWED_UIDS.length === 0) fail("Live data needs LEDGERLY_ALLOWED_UIDS.");
+    // On this computer the person signs in to Ledgerly, and its security rules limit what is read.
+    if (e.LEDGERLY_AUTH_MODE !== "local" && e.LEDGERLY_ALLOWED_UIDS.length === 0) fail("Live data needs LEDGERLY_ALLOWED_UIDS.");
     if (e.FIRESTORE_EMULATOR_HOST || e.FIREBASE_AUTH_EMULATOR_HOST) fail("Live data cannot be combined with emulator addresses.");
   }
   if (e.LEDGERLY_SYNTHETIC_TODAY && e.LEDGERLY_DATA_SOURCE === "live") fail("LEDGERLY_SYNTHETIC_TODAY is for made-up data only.");

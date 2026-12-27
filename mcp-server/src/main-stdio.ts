@@ -25,9 +25,9 @@ async function main() {
   };
   if (!config.token && !config.tokenFile) throw new ConfigError("Set LEDGERLY_MCP_TOKEN_FILE. Create a token with: npm run token -- create");
   // A bad token stops the program now, not at the first question.
-  await verifier.verify(readToken()).catch(() => {
+  await (async () => verifier.verify(readToken()))().catch(() => {
     audit.write({ event: "auth_failed", transport: "stdio" });
-    throw new ConfigError("The Ledgerly token is missing, expired or revoked. Create one with: npm run token -- create");
+    throw new ConfigError(`The Ledgerly token is missing, expired or revoked. ${config.dataSource === "live" ? "Sign in with: npm run signin" : "Create one with: npm run token -- create"}`);
   });
 
   const handle = serveStdio(() => createLedgerlyServer({

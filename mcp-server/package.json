@@ -18,6 +18,7 @@
     "@modelcontextprotocol/client": "2.6.0",
     "@types/node": "24.19.5",
     "esbuild": "0.28.2",
+    "firebase": "11.10.0",
     "typescript": "5.9.3",
     "vitest": "4.1.10"
   },
@@ -29,6 +30,8 @@
     "stdio": "node dist/main-stdio.js",
     "server": "node dist/main-ctl.js",
     "token": "node dist/main-token.js",
+    "signin": "npm run build --silent && LEDGERLY_ENV_FILE=.local/live/settings.env node dist/main-signin.js",
+    "signout": "LEDGERLY_ENV_FILE=.local/live/settings.env node dist/main-signin.js out",
     "demo": "node scripts/demo.mjs",
     "measure": "node scripts/measure.mjs",
     "test": "npm run build --silent && TZ=UTC vitest run --project unit",

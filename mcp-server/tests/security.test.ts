@@ -273,7 +273,7 @@ describe("settings", () => {
   it.each([
     [{ LEDGERLY_MCP_HOST: "0.0.0.0" }], [{ LEDGERLY_MCP_HOST: "100.64.0.1" }], [{ LEDGERLY_MCP_HOST: "0.0.0.0", LEDGERLY_MCP_CONTAINER: "true" }],
     [{ LEDGERLY_DATA_SOURCE: "live", LEDGERLY_FIREBASE_PROJECT_ID: "ledgerly-pro", LEDGERLY_ALLOWED_UIDS: "a" }],
-    [{ LEDGERLY_DATA_SOURCE: "live", LEDGERLY_FIREBASE_PROJECT_ID: "ledgerly-pro", LEDGERLY_LIVE_READ_APPROVAL: "owner-approved-read-only" }],
+    [{ LEDGERLY_DATA_SOURCE: "live", LEDGERLY_FIREBASE_PROJECT_ID: "ledgerly-pro", LEDGERLY_LIVE_READ_APPROVAL: "owner-approved-read-only", LEDGERLY_AUTH_MODE: "oauth", LEDGERLY_OAUTH_ISSUER: "https://a.example", LEDGERLY_OAUTH_JWKS_URL: "https://a.example/k", LEDGERLY_MCP_RESOURCE_URL: "https://b.example/mcp" }],
     [{ LEDGERLY_DATA_SOURCE: "emulator", LEDGERLY_FIREBASE_PROJECT_ID: "ledgerly-pro", FIRESTORE_EMULATOR_HOST: "127.0.0.1:1" }],
     [{ LEDGERLY_DATA_SOURCE: "emulator", LEDGERLY_FIREBASE_PROJECT_ID: "demo-x", FIRESTORE_EMULATOR_HOST: "10.0.0.5:1" }],
     [{ LEDGERLY_AUTH_MODE: "firebase", LEDGERLY_FIREBASE_PROJECT_ID: "ledgerly-pro" }],

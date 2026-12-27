@@ -19,5 +19,5 @@
       "firebase/firestore": ["./types/ledgerly-shims.d.ts"]
     }
   },
-  "include": ["src", "tests", "types", "scripts/**/*.ts"]
+  "include": ["src", "signin-page", "tests", "types", "scripts/**/*.ts"]
 }

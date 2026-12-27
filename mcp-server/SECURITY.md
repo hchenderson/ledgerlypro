@@ -14,17 +14,18 @@ Scopes: `accounts:read`, `transactions:read`, `budgets:read`, `categories:read`,
 
 ## Keeping people apart
 
-The Firebase Admin SDK is not limited by Firestore rules, so the server has its own limits:
+Real books on this Mac are read as the person who signed in to Ledgerly, so Ledgerly's own Firestore rules apply: Google refuses any other person's records. The server also has its own limits:
 
 - One class reads Firestore. It builds `users/{verified uid}/{collection}` from a fixed list of seven collections, plus one field of `settings/main`.
 - It asks only for listed fields. Bank tokens, provider account numbers, sync cursors and `plaidSecrets` are never requested.
 - The uid must be letters, digits, `_` or `-`, so it cannot change the path.
 - Loaded records are cached per uid, in memory only, for a short time.
-- For live data, `LEDGERLY_ALLOWED_UIDS` must name each allowed user.
+- The client token, the saved sign-in and Google's answer must all name the same person.
+- The Admin SDK, which the rules do not limit, is used only with the emulator and by a future hosted server. There, `LEDGERLY_ALLOWED_UIDS` must name each allowed user.
 
 ## Why nothing can be written
 
-There is no write tool and no code that calls a Firestore or Auth write method (a test scans for this). The build fails if anything imports Ledgerly's write-capable server files. Live access would also use a Google role that cannot write.
+There is no write tool and no code that calls a Firestore or Auth write method (a test scans for this). The build fails if anything imports Ledgerly's write-capable server files. The signed-in reader sends only two kinds of request, a query and a single get. **Limit:** the person's sign-in itself could edit their books, as it can in the app. Read-only comes from this server having no code that writes.
 
 ## Text inside records
 
@@ -41,24 +42,20 @@ A bank description could contain "ignore your instructions". The server returns 
 - Answers go to the AI provider whose app asked. Its privacy settings then apply.
 - `npm audit` reports 8 moderate issues in packages that `firebase-admin` brings in for Google Cloud Storage, which this server does not use.
 
-## Live, read-only data: what approval would mean
+## Real books
 
-**Not active.** The server refuses to start in live mode unless all of these are set: the approval phrase, a project ID and the allowed user IDs. The live path has been tested only against the emulator.
+**Approved by the owner on 2026-12-26.** Off until someone runs `npm run signin`.
 
 | Question | Answer |
 |---|---|
-| How it signs in to Google | Application Default Credentials on this Mac, impersonating a new service account made only for this server. Short-lived access; no key file. |
-| Permissions | A custom role with only `datastore.entities.get` and `datastore.entities.list`, or Google's `roles/datastore.viewer`. The Mac user also needs permission to impersonate that one account. |
+| How it signs in | The person signs in to Ledgerly on a page served by this Mac, with Google or a password. The password goes from the page to Google and never reaches this server. |
+| The page | Listens on this Mac only, at an address with a random part, for up to 15 minutes. It refuses other sites, other host names and unverified emails. The browser keeps nothing. |
+| What is saved | A Firebase refresh token in `.local/live/`, readable only by this Mac user. It is used to get ID tokens that last an hour, which stay in memory. |
+| Permissions | What Ledgerly's rules give that person: their own records. No service account, no Google Cloud role. Budget Portal viewers are refused. |
 | Collections read | `accounts`, `transactions`, `categories`, `budgets`, `recurringTransactions`, `recurringOccurrences`, `plaidItems` (status, bank name, last sync only), and the time zone from `settings/main`. |
-| Isolation | The rules above. **Limit:** Google cannot restrict a Firestore role to one user or collection, so the credential itself could read the whole database. The server's code is what narrows it. |
-| Credentials | gcloud keeps a sign-in file in `~/.config/gcloud`. It belongs to the Mac user's Google account, so protect it. |
-| Audit | The local log above. Google's own Data Access logs can be added; they are off by default and may cost money. |
-| Cost | One read per document each time the ledger is loaded. A ledger with 5,000 documents loaded 20 times in a day is 100,000 reads. The first 50,000 a day are free and shared with the Ledgerly app; after that the US list price is about $0.03 per 100,000 (us-central1; check the database's region). Raise `LEDGERLY_CACHE_SECONDS` to 300 to load less often. |
+| Audit | The local log above. |
+| Cost | One read per document each time the ledger is loaded. A ledger with 5,000 documents loaded 20 times in a day is 100,000 reads. The first 50,000 a day are free and shared with the Ledgerly app; after that it is cents per 100,000. |
 | Privacy | Balances, descriptions and names used in an answer are sent to the AI app's provider. |
-| Evidence that writes are unavailable | No write code (scanned), emulator records unchanged after every tool, and a role without write permission. After setup, confirm with a permission test on the service account before first use. |
+| Evidence | Emulator tests with Ledgerly's real rules: every tool gives the right answers and changes nothing, and another person's records are refused in all seven collections even with this server's own check removed. On 2026-12-26 the live rules were identical to `firestore.rules`. |
 
-**Turning it off at once**, fastest first:
-
-1. `npm run token -- revoke TOKEN_ID`. Works on the next call.
-2. `npm run server -- stop`, and `claude mcp remove ledgerly -s local`.
-3. Remove the service account's role, or disable it, in Google Cloud IAM. Google may take a few minutes to apply it.
+**Turning it off at once:** `npm run signout`. It works on the next question. If the Mac is lost, change the Ledgerly password, which ends saved sign-ins. For a Google sign-in, revoke that user's sessions in Firebase.

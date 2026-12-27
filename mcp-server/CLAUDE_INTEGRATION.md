@@ -10,6 +10,8 @@ Registered on this Mac with:
 claude mcp add --transport stdio --scope local ledgerly -e LEDGERLY_MCP_TOKEN_FILE=/PATH/TO/mcp-server/.local/client-token -- /usr/local/bin/node /PATH/TO/mcp-server/dist/main-stdio.js
 ```
 
+For real books, sign in first (LOCAL_SETUP.md), then use `-e LEDGERLY_ENV_FILE=/PATH/TO/mcp-server/.local/live/settings.env` in place of the token setting.
+
 `claude mcp get ledgerly` reports **Connected**. The setting is private to this Mac user and applies to new Claude Code sessions in any folder of the Ledgerly repository. Sessions that were already open do not get it.
 
 To try it, start a new session in the Ledgerly project and ask, for example, "Using Ledgerly, which categories are over budget this month?" Claude Code may ask before it first uses each tool. To remove it: `claude mcp remove ledgerly -s local`.

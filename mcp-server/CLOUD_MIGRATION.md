@@ -26,7 +26,7 @@ It must support PKCE, resource indicators (RFC 8707), refresh token rotation, re
 4. Deploy with 1 CPU, 1 GiB memory, 0 minimum and 1 maximum instance, concurrency 20, 30-second timeout. Allow public requests, since OAuth protects them. The rate limit is kept in memory, so more than one instance would need a shared one.
 5. Put any secret in Secret Manager. The server itself needs none for OAuth: it checks tokens with public keys.
 6. Map `mcp.ledgerly.business`: add the DNS record Cloud Run gives. Google issues the HTTPS certificate. Check that the region supports domain mapping, or use a load balancer, which costs more.
-7. Set `LEDGERLY_AUTH_MODE=oauth`, the issuer, key and resource addresses, `LEDGERLY_MCP_ALLOWED_HOSTS`, and for live data the settings in SECURITY.md.
+7. Set `LEDGERLY_AUTH_MODE=oauth`, the issuer, key and resource addresses, `LEDGERLY_MCP_ALLOWED_HOSTS`, and for live data `LEDGERLY_FIREBASE_PROJECT_ID`, `LEDGERLY_LIVE_READ_APPROVAL` and `LEDGERLY_ALLOWED_UIDS`. A hosted server would use the service account, which Firestore rules do not limit, so the uid checks in SECURITY.md matter more there.
 8. Alert on 5xx errors, sign-in failures, latency and Firestore reads. Set a budget alert.
 
 **Rollback:** send traffic back to the previous Cloud Run revision. **Emergency stop:** remove public access from the service or the role from its service account.

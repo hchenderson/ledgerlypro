@@ -10,7 +10,7 @@ const forbidden = /server-only|firebaseAdmin|^firebase(\/|$)|^next(\/|$)|^react/
 fs.rmSync(path.join(root, "dist"), { recursive: true, force: true });
 const result = await build({
   absWorkingDir: root,
-  entryPoints: ["src/main-http.ts", "src/main-stdio.ts", "src/main-token.ts", "src/main-ctl.ts"],
+  entryPoints: ["src/main-http.ts", "src/main-stdio.ts", "src/main-token.ts", "src/main-ctl.ts", "src/main-signin.ts"],
   outdir: "dist",
   bundle: true,
   platform: "node",
@@ -34,6 +34,8 @@ const result = await build({
     },
   }],
 });
+// The sign-in page runs in the browser, so it is a separate bundle.
+await build({ absWorkingDir: root, entryPoints: { "signin-page": "signin-page/page.ts" }, outdir: "dist", bundle: true, minify: true, platform: "browser", target: "es2022", format: "esm" });
 const shared = Object.keys(result.metafile.inputs).filter((file) => file.startsWith("../src/")).sort();
 fs.writeFileSync(path.join(root, "dist", "ledgerly-files.json"), JSON.stringify(shared, null, 2));
 console.log(`Built dist/ using ${shared.length} Ledgerly files.`);
