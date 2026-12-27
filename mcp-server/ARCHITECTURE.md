@@ -6,7 +6,7 @@ Status: local proof of concept. Read-only. Synthetic data by default.
 
 `mcp-server/` is an independent TypeScript package with its own `package.json`, lockfile and
 build. It sits inside a dedicated worktree (`ledgerly-mcp`, branch `claude/mcp-server`, cut from
-the released `main` at 53c1eec) so it can compile Ledgerly's own calculation files from `../src/lib`
+the released `main`) so it can compile Ledgerly's own calculation files from `../src/lib`
 without copying them. The Ledgerly web app does not import anything from it.
 
 ## Audit summary

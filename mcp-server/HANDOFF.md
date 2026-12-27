@@ -1,8 +1,8 @@
 # Handoff
 
-**State:** working local proof of concept, read-only, made-up data. Branch `claude/mcp-server`, local only. Not pushed, merged or deployed.
+**State:** working local proof of concept, read-only, made-up data. Branch `claude/mcp-server`, on GitHub. Not merged or deployed.
 
-This GitHub repository is public, and merging to `main` deploys the Ledgerly app. Pushing the branch would publish this code, including the notes on possible defects in TEST_REPORT.md.
+This GitHub repository is public, and merging to `main` deploys the Ledgerly app.
 
 ## Changed outside this folder
 
@@ -31,5 +31,4 @@ If Ledgerly's calculation files in `../src/lib` change, rebuild and run `npm tes
 3. ChatGPT: check whether the account offers custom MCP servers, then decide on a tunnel or upgrade.
 4. Sign-in service for remote use (CLOUD_MIGRATION.md).
 5. Start at login: on or off.
-6. Whether to push the branch.
-7. Whether to fix the refund balance in Reports, as separate work.
+6. Whether and when to merge the branch.

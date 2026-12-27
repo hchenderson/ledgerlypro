@@ -8,7 +8,7 @@ Run on 2026-12-26 on the Mac mini (M4, 16 GB, Node 24.18.0) with made-up data.
 | `npm run test:emulator` (Firestore and sign-in emulators, project `demo-ledgerly-mcp`) | 5 passed |
 | MCP Inspector 2.13.0 (newer versions need a newer Node) | All 14 tools answered over stdio; tool list over HTTP |
 | `claude mcp get ledgerly` | Connected |
-| Ledgerly app at this branch: tests, types, lint | 337 passed; no errors |
+| Ledgerly app at this branch: tests, types, lint | 344 passed; no errors |
 
 ## Accuracy
 
@@ -55,9 +55,9 @@ These tests cover the cases tried. They are not an outside security review.
 
 ## Things found in Ledgerly
 
-Nothing in the app was changed.
+This work did not change the app.
 
-1. **Likely defect: refunds in Reports account balances.** `computeReportBalances` (`src/lib/report-analytics.ts:597`) subtracts a confirmed refund from the ending balance instead of adding it. With $1,000, a $100 purchase and a $40 refund, it gives $860; the account really has $940. The error is twice the refund. Income, expenses and budgets are not affected. This server uses the day-by-day account balance instead.
+1. **Fixed: refunds in Reports account balances.** A confirmed refund was subtracted from the ending balance instead of added. This is corrected in the live app since PR 28, and this branch includes the fix.
 2. **Reports balances skip possible transfers.** Money held for transfer review is left out of that same ending balance until it is settled.
 3. **Reports starting balance outside the Americas.** With the browser set to Tokyo, entries on the day before the period are left out of the starting balance. US time zones are fine.
 4. **"Year to date" has two meanings.** The Reports page ends it today; the shared period function ends it at the end of the month. This server ends it today, except for budgets, which are kept by month.
