@@ -1,5 +1,4 @@
-# For a future Cloud Run service. Not built or tested yet: Docker is not installed on the Mac mini.
-# Build from the repository root: docker build -f mcp-server/deploy/Dockerfile .
+# For the Cloud Run service. Built by Cloud Build with cloudbuild.yaml. See CLOUD_MIGRATION.md.
 FROM node:24-slim AS build
 WORKDIR /app/mcp-server
 COPY mcp-server/package.json mcp-server/package-lock.json ./

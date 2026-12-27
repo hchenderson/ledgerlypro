@@ -1,0 +1,7 @@
+{
+  "hosting": {
+    "site": "ledgerly-mcp",
+    "public": "public",
+    "rewrites": [{ "source": "**", "run": { "serviceId": "ledgerly-mcp", "region": "us-central1" } }]
+  }
+}
