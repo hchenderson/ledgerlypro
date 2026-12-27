@@ -130,7 +130,7 @@ Permission: `reports:read`
 | `account_ids` | list of strings |  | Only these accounts. IDs come from get_accounts. |
 | `category_ids` | list of strings |  | Only these categories and everything under them. IDs come from get_categories. |
 | `detail` | `top_level`, `category` | `top_level` | top_level groups by main category. category lists each category that entries were filed under. |
-| `compare_to` | `none`, `previous_period`, `previous_year`, `custom` | `none` | previous_period: the same number of whole months, or days, just before. |
+| `compare_to` | `none`, `previous_period`, `previous_year`, `custom` | `none` | previous_period: the same number of whole months, or days, just before. For year_to_date it is the same dates last year. |
 | `compare_start_date` | string |  | Only with compare_to: custom. |
 | `compare_end_date` | string |  | Only with compare_to: custom. |
 
@@ -150,7 +150,7 @@ Permission: `reports:read`
 | `account_ids` | list of strings |  | Only these accounts. IDs come from get_accounts. |
 | `category_ids` | list of strings |  | Only these categories and everything under them. IDs come from get_categories. |
 | `detail` | `top_level`, `category` | `top_level` | top_level groups by main category. category lists each category that entries were filed under. |
-| `compare_to` | `none`, `previous_period`, `previous_year`, `custom` | `none` | previous_period: the same number of whole months, or days, just before. |
+| `compare_to` | `none`, `previous_period`, `previous_year`, `custom` | `none` | previous_period: the same number of whole months, or days, just before. For year_to_date it is the same dates last year. |
 | `compare_start_date` | string |  | Only with compare_to: custom. |
 | `compare_end_date` | string |  | Only with compare_to: custom. |
 

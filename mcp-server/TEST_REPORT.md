@@ -4,7 +4,7 @@ Run on 2026-12-26 on the Mac mini (M4, 16 GB, Node 24.18.0) with made-up data.
 
 | Check | Result |
 |---|---|
-| `npm test` | 129 passed |
+| `npm test` | 130 passed |
 | `npm run test:emulator` (Firestore and sign-in emulators, project `demo-ledgerly-mcp`) | 5 passed |
 | MCP Inspector 2.13.0 (newer versions need a newer Node) | All 14 tools answered over stdio; tool list over HTTP |
 | `claude mcp get ledgerly` | Connected |

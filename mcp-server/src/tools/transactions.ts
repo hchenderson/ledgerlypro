@@ -21,7 +21,8 @@ const row = z.object({
   description: z.string(),
   merchant: z.string().nullable(),
   type: z.enum(["income", "expense", "transfer"]),
-  amount: moneySchema.describe("Always positive. See type for the direction."),
+  amount: moneySchema.describe("The whole transaction, always positive. See type for the direction."),
+  amount_in_categories: moneySchema.nullable().describe("Only with category_ids: the part filed under those categories. For a split it can be less than amount, so use this one for category questions."),
   effect_on_balance: moneySchema.describe("Signed change to the account. Zero while pending."),
   account: z.object({ id: z.string(), name: z.string() }).nullable(),
   category: categoryRef.nullable(),
@@ -35,7 +36,13 @@ const row = z.object({
 export const isLedgerEntry = (transaction: Transaction) =>
   transaction.postingStatus !== "removed" && !transaction.providerRemovedAt && !isRecurringExpectationTransaction(transaction);
 
-function describe(transaction: Transaction, accounts: Account[], categories: Category[]): z.input<typeof row> {
+/** How much of a transaction is filed under any of the chosen categories, by the same rule the filter uses. */
+const amountInCategories = (transaction: Transaction, ids: string[], categories: Category[]) =>
+  expandTransactionAllocations(transaction)
+    .filter((line) => ids.some((id) => filterTransactionsByCategory([line], id, categories).length > 0))
+    .reduce((sum, line) => sum + moneyMinor(line), 0);
+
+function describe(transaction: Transaction, accounts: Account[], categories: Category[], categoryIds?: string[]): z.input<typeof row> {
   const account = accounts.find((item) => item.id === (transaction.accountId ?? defaultAccountId(accounts)));
   const isSplit = Boolean(transaction.allocations?.length);
   // A refund carries the purchase's expense category, though the bank entry is a credit.
@@ -47,6 +54,7 @@ function describe(transaction: Transaction, accounts: Account[], categories: Cat
     merchant: cleanText(transaction.merchantName) || null,
     type: transaction.type,
     amount: money(moneyMinor(transaction)),
+    amount_in_categories: categoryIds ? money(amountInCategories(transaction, categoryIds, categories)) : null,
     effect_on_balance: money(transactionBalanceDeltaMinor(transaction)),
     account: account ? { id: account.id, name: cleanText(account.name, 80) } : null,
     category: isSplit ? null : describeCategory(line, categories),
@@ -114,7 +122,7 @@ export const getTransactions = defineTool({
     const result = page(rows, size, after, question);
     return {
       period: period && describePeriod(period, today),
-      transactions: result.items.map((item) => describe(item, accounts, categories)),
+      transactions: result.items.map((item) => describe(item, accounts, categories, input.category_ids)),
       paging: result.paging,
     };
   },

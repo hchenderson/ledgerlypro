@@ -80,6 +80,9 @@ describe("made-up books", () => {
     expect(result.comparison.change.minor).toBe(sum("expense", "2026-07-01", "2026-07-31") - sum("expense", "2026-03-01", "2026-03-31"));
     const previous = await call("get_expense_summary", { period: "last_quarter", compare_to: "previous_period" });
     expect(previous.comparison.period).toMatchObject({ start_date: "2026-01-01", end_date: "2026-03-31" });
+    const soFar = await call("get_expense_summary", { period: "year_to_date", compare_to: "previous_period" });
+    expect(soFar.comparison.period).toMatchObject({ start_date: "2025-01-01", end_date: "2025-08-12" });
+    expect(soFar.comparison.total.minor).toBe(sum("expense", "2025-01-01", "2025-08-12"));
     const year = await call("get_expense_summary", { start_date: "2025-02-01", end_date: "2025-02-28", compare_to: "previous_year" });
     expect(year.comparison.period).toMatchObject({ start_date: "2024-02-01", end_date: "2024-02-29" });
   });
@@ -156,6 +159,22 @@ describe("made-up books", () => {
     expect((await call("get_transactions", { status: "pending" })).transactions.map((t: any) => t.id)).toEqual(["pending-1"]);
   });
 
+  it("shows a category's share of split purchases", async () => {
+    const range = { start_date: "2026-01-01", end_date: "2026-08-12" };
+    for (const category_ids of [["operations"], ["youth"], ["operations", "office-supplies"], ["operations", "youth"]]) {
+      const [list, total] = await Promise.all([
+        call("get_transactions", { ...range, category_ids, status: "posted", limit: 100 }), call("get_expense_summary", { ...range, category_ids }),
+      ]);
+      expect(list.paging.next_cursor).toBeNull();
+      expect(list.transactions.some((t: any) => t.is_split)).toBe(true);
+      expect(list.transactions.reduce((t: number, r: any) => t + (r.is_refund ? -1 : 1) * r.amount_in_categories.minor, 0)).toBe(total.total.minor);
+    }
+    const [split] = (await call("get_transactions", { period: "last_month", category_ids: ["operations"], search: "office depot" })).transactions;
+    expect(split.amount.minor).toBe(30_001);
+    expect(split.amount_in_categories.minor).toBeLessThan(30_001);
+    expect((await call("get_transactions", { period: "last_month", search: "office depot" })).transactions[0].amount_in_categories).toBeNull();
+  });
+
   it("links splits, refunds and transfers", async () => {
     const projector = await call("get_transaction_details", { transaction_id: "projector-2026-07" });
     expect(projector.refunds).toHaveLength(1);
@@ -171,6 +190,8 @@ describe("made-up books", () => {
       "r-grant 2026-08-15", "r-cleaning 2026-08-24", "r-cleaning 2026-08-31", "r-rent 2026-08-31", "r-payroll 2026-09-01", "r-cleaning 2026-09-07",
     ]);
     expect(result.upcoming_expenses.minor).toBe(1_342_500);
+    const next = Object.fromEntries(result.schedules.map((s: any) => [s.id, s.next_date]));
+    expect(next).toEqual({ "r-cleaning": "2026-08-24", "r-grant": "2026-08-15", "r-insurance": "2027-03-01", "r-payroll": "2026-09-01", "r-rent": "2026-08-31" });
   });
 
   it("lists what needs a category, with reasons", async () => {

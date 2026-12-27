@@ -60,7 +60,7 @@ function summaryTool(type: "income" | "expense") {
       account_ids: accountIds,
       category_ids: categoryIds,
       detail: z.enum(["top_level", "category"]).default("top_level").describe("top_level groups by main category. category lists each category that entries were filed under."),
-      compare_to: z.enum(["none", "previous_period", "previous_year", "custom"]).default("none").describe("previous_period: the same number of whole months, or days, just before."),
+      compare_to: z.enum(["none", "previous_period", "previous_year", "custom"]).default("none").describe("previous_period: the same number of whole months, or days, just before. For year_to_date it is the same dates last year."),
       compare_start_date: dateSchema.optional().describe("Only with compare_to: custom."),
       compare_end_date: dateSchema.optional().describe("Only with compare_to: custom."),
     },

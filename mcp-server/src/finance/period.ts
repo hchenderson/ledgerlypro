@@ -80,8 +80,12 @@ export const describePeriod = (period: Period, today: string) => ({
 const monthEnd = (month: string) => reportingPeriodFromMonths(month).to;
 export const isWholeMonths = ({ from, to }: { from: string; to: string }) => from.endsWith("-01") && to === monthEnd(to.slice(0, 7));
 
-/** Whole months compare with the same number of whole months before; other ranges with the same number of days. */
+/**
+ * Year to date compares with the same dates last year.
+ * Whole months compare with the same number of whole months before; other ranges with the same number of days.
+ */
 export function previousPeriod(period: Period): Period {
+  if (period.name === "year_to_date") return previousYear(period);
   if (isWholeMonths(period)) {
     const count = reportingPeriodFromMonths(period.from.slice(0, 7), period.to.slice(0, 7)).months.length;
     const start = addReportingMonths(period.from.slice(0, 7), -count);

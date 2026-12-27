@@ -32,7 +32,7 @@ export const getRecurringTransactions = defineTool({
     from: z.string(), to: z.string(),
     schedules: z.array(z.object({
       id: z.string(), description: z.string(), type: z.enum(["income", "expense"]), amount: moneySchema,
-      frequency: z.enum(["daily", "weekly", "monthly", "yearly"]), next_date: z.string().nullable(), category: categoryRef.nullable(), account_id: z.string().nullable(),
+      frequency: z.enum(["daily", "weekly", "monthly", "yearly"]), next_date: z.string().nullable().describe("The next date still open. Dates already paid or skipped are passed over."), category: categoryRef.nullable(), account_id: z.string().nullable(),
     })),
     upcoming: z.array(upcomingRow).describe(`Up to ${MAX_UPCOMING} rows, soonest first. Totals cover all of them.`),
     upcoming_count: z.number().int(),
@@ -51,10 +51,20 @@ export const getRecurringTransactions = defineTool({
     const to = day(addDays(start, input.days_ahead));
     const byScheduleDay = new Map(occurrences.map((item) => [`${item.recurringTransactionId}|${item.originalDueDate.slice(0, 10)}`, item]));
 
+    const isHandled = (schedule: (typeof schedules)[number], due: string) => {
+      const occurrence = byScheduleDay.get(`${schedule.id}|${due}`);
+      return Boolean(occurrence && !OPEN.has(occurrence.status));
+    };
+    const nextOpenDate = (schedule: (typeof schedules)[number]) => {
+      let next = nextRecurringDate(schedule, start);
+      while (next && isHandled(schedule, day(next))) next = nextRecurringDate(schedule, addDays(next, 1));
+      return next && day(next);
+    };
+
     type Row = z.input<typeof upcomingRow>;
     const describe = (schedule: (typeof schedules)[number], due: string): Row | null => {
       const occurrence = byScheduleDay.get(`${schedule.id}|${due}`);
-      if (occurrence && !OPEN.has(occurrence.status)) return null;
+      if (isHandled(schedule, due)) return null;
       const amount = occurrence?.status === "partially-fulfilled"
         ? moneyMinor({ amount: occurrence.remainingAmount ?? 0, amountMinor: occurrence.remainingAmountMinor })
         : moneyMinor(schedule);
@@ -79,10 +89,9 @@ export const getRecurringTransactions = defineTool({
       from: today,
       to,
       schedules: schedules.slice(0, 500).map((item) => {
-        const next = nextRecurringDate(item, start);
         return {
           id: item.id, description: cleanText(item.description), type: item.type, amount: money(moneyMinor(item)), frequency: item.frequency,
-          next_date: next && day(next), category: describeCategory(item, categories), account_id: item.accountId ?? fallback ?? null,
+          next_date: nextOpenDate(item), category: describeCategory(item, categories), account_id: item.accountId ?? fallback ?? null,
         };
       }),
       upcoming: upcoming.slice(0, MAX_UPCOMING),
