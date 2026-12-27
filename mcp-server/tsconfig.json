@@ -1,0 +1,23 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "noUncheckedIndexedAccess": false,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "esModuleInterop": true,
+    "resolveJsonModule": true,
+    "types": ["node"],
+    "paths": {
+      "@/*": ["../src/*"],
+      "date-fns": ["./node_modules/date-fns"],
+      "vitest": ["./node_modules/vitest"],
+      "lucide-react": ["./types/ledgerly-shims.d.ts"],
+      "firebase/firestore": ["./types/ledgerly-shims.d.ts"]
+    }
+  },
+  "include": ["src", "tests", "types", "scripts/**/*.ts"]
+}

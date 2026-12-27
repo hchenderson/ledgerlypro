@@ -20,5 +20,16 @@
     "esbuild": "0.28.2",
     "typescript": "5.9.3",
     "vitest": "4.1.10"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc -p .",
+    "dev": "npm run build --silent && node --env-file-if-exists=.env.local dist/main-http.js",
+    "start": "node --env-file-if-exists=.env.local dist/main-http.js",
+    "stdio": "node --env-file-if-exists=.env.local dist/main-stdio.js",
+    "server": "node --env-file-if-exists=.env.local dist/main-ctl.js",
+    "token": "node --env-file-if-exists=.env.local dist/main-token.js",
+    "test": "npm run build --silent && vitest run --project unit",
+    "test:emulator": "firebase emulators:exec --config emulator/firebase.json --project demo-ledgerly-mcp --only auth,firestore \"vitest run --project emulator\""
   }
 }
