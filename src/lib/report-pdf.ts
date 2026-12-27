@@ -1,3 +1,4 @@
+import { isOutgoingReportingLine } from "@/lib/financial-summary";
 import type { Transaction } from "@/types";
 
 export interface ReportPdfMetric {
@@ -270,7 +271,7 @@ async function createReportPdf(
         transaction.description || "",
         data.accountName(transaction.accountId),
         transaction.type === "transfer" ? "Transfer" : transaction.category || "Uncategorized",
-        `${transaction.type === "expense" || transaction.transferDirection === "out" ? "-" : ""}${currencyAmount(transaction.amount)}`,
+        `${isOutgoingReportingLine(transaction) ? "-" : ""}${currencyAmount(transaction.amount)}`,
       ]),
     });
   }

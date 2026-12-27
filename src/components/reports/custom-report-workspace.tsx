@@ -83,7 +83,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useAllTransactions } from "@/hooks/use-transactions";
 import { buildFinancialCategoryOptions } from "@/lib/financial-category";
 import { formatFinancialFreshness, latestTransactionLedgerDate } from "@/lib/financial-freshness";
-import { transactionAmount } from "@/lib/financial-summary";
+import { isOutgoingReportingLine, transactionAmount } from "@/lib/financial-summary";
 import { formatMoney } from "@/lib/format-money";
 import { buildProcessedGoals } from "@/lib/goal-progress";
 import {
@@ -1470,7 +1470,7 @@ export function CustomReportWorkspace({
           rows={shown.map((transaction) => {
             const date = format(parseISO(transaction.date), "MMM d, yyyy");
             const amount = Math.abs(transaction.amount);
-            const out = transaction.type === "expense" || transaction.transferDirection === "out";
+            const out = isOutgoingReportingLine(transaction);
             return {
               key: transaction.id,
               cells: [
