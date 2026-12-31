@@ -17,14 +17,13 @@ export default function EOYReportPage() {
   } = useCategories();
   const { goals, loading: goalsLoading } = useGoals();
   const {
-    openingBalanceForSelection: startingBalance,
     loading: accountsLoading,
   } = useAccounts();
   const {
     transactions: allTransactions,
     loading: transactionsLoading,
     error: transactionsError,
-  } = useAllTransactions();
+  } = useAllTransactions({ respectAccountFilter: false });
   const { activeYear } = useAuth();
   const loading =
     categoriesLoading ||
@@ -61,7 +60,6 @@ export default function EOYReportPage() {
         allTransactions={allTransactions}
         categories={categories}
         goals={goals}
-        startingBalance={startingBalance}
         initialYear={activeYear}
       />
     </div>

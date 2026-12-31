@@ -594,6 +594,66 @@ test("authenticated owner release workflows stay isolated and preserve financial
   expect(unexpectedExternalRequests).toEqual([]);
 });
 
+test("the year-end report takes the same filters as Reports", async ({ page }, testInfo) => {
+  await signIn(page);
+  await page.goto("/reports/eoy");
+  await expect(page.getByRole("heading", { name: "End-of-Year Report – 2026" })).toBeVisible();
+  const summary = page.getByRole("table", { name: "Financial summary" });
+  const months = page.getByRole("table", { name: "Month by month" });
+  const figure = (name: string) => summary.getByRole("row", { name: new RegExp(`^${name}`) });
+  await expect(figure("Income")).toContainText("$1,200.00");
+  await expect(figure("Expenses")).toContainText("$273.00");
+  await expect(months.getByRole("row")).toHaveCount(14);
+  await page.screenshot({ path: testInfo.outputPath("year-end-default.png"), fullPage: true });
+
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
+  await expect(page.getByText("List transfers")).toHaveCount(0);
+  await page.getByLabel("Show").click();
+  await page.getByRole("option", { name: "Expenses only" }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Filters (1)" })).toBeVisible();
+  await expect(figure("Income")).toContainText("$0.00");
+  await expect(figure("Expenses")).toContainText("$273.00");
+  await expect(page.getByText(/All accounts, expenses only, posted only/)).toBeVisible();
+  await expect(page.getByText(/they are not bank balances/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Write a summary with AI" })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Filters (1)" }).click();
+  await expect(page.getByRole("button", { name: "Clear filters" })).toBeVisible();
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: testInfo.outputPath("year-end-filters.png") });
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await page.keyboard.press("Escape");
+  await expect(figure("Income")).toContainText("$1,200.00");
+
+  await page.getByRole("combobox", { name: "Compare with" }).click();
+  await page.getByRole("option", { name: "Against last year" }).click();
+  await expect(figure("Income")).toContainText("+$1,200.00");
+  await expect(page.getByText("Compared with Jan 1, 2025–Dec 31, 2025.")).toBeVisible();
+  await page.getByRole("combobox", { name: "Period", exact: true }).click();
+  await page.getByRole("option", { name: "Second half (Jul–Dec)" }).click();
+  await expect(months.getByRole("row")).toHaveCount(8);
+  await page.screenshot({ path: testInfo.outputPath("year-end-compared.png"), fullPage: true });
+  await page.getByRole("combobox", { name: "Report year" }).click();
+  await page.getByRole("option", { name: "2026" }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: testInfo.outputPath("year-end-phone.png") });
+  await page.pdf({ path: testInfo.outputPath("year-end-print.pdf"), format: "Letter" });
+
+  // Reports shares these controls, and keeps its list of transfers.
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto("/reports");
+  await page.getByRole("tab", { name: "Yearly" }).click();
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
+  await page.getByLabel("List transfers").click();
+  await page.getByLabel("Show").click();
+  await page.getByRole("option", { name: "Expenses only" }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Filters (2)" })).toBeVisible();
+  await expect(page.getByTestId("report-financial-summary")).toHaveAttribute("data-total-income", "0");
+  await expect(page.getByTestId("report-financial-summary")).toHaveAttribute("data-total-expenses", "273");
+});
+
 test("owner grants and revokes read-only PIN budget access", async ({ page, browser }) => {
   const leaderTwo = "leader-two@ledgerly.test";
   await signIn(page);
